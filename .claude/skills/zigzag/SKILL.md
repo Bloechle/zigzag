@@ -221,7 +221,7 @@ The page is drawn at a few hundred thousand pixels, lit with canvas `multiply`, 
 worker; photo and output are painted together from the same frame. More pixels once frames come
 fast (`BUDGETS`). Balance found by eye, keep it when touching one of them: the window is 1.4 × the
 automatic one (smaller, the headline's strokes hollow out; larger, the shadow's edge comes back
-as ink), the penumbra about as wide as the window, the shadow at two fifths of the light. It runs
+as ink), two shadows of one hand (`handShape`: phone and tapering limbs in units of 0.75 mm), the lamp's sharp and at half the light, the window's wide and faint, ink at a photo's gray. It runs
 only while visible (IntersectionObserver), drifts when nobody moves it, stands still under
 `prefers-reduced-motion`. After changing it: `python tools/clip.py`.
 

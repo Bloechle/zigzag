@@ -139,7 +139,7 @@
         .landing-credits { margin-top: 26px; }
 
         /* installed as an app: the tool, not the presentation */
-        @media (display-mode: standalone) { .about { display: none; } }
+        .start-logo { display: none; width: 72px; margin-bottom: 18px; }
         @media (max-width: 700px) {
             .sheet-demo { height: calc(100svh - 300px - var(--safe-b)); }
             .start { grid-template-columns: 1fr; min-height: 300px; }
@@ -149,6 +149,12 @@
             .ports { grid-template-columns: 1fr; }
             .ports > div + div { border-left: 0; border-top: 1px solid var(--rule); }
         }
+        @media (display-mode: standalone) {
+            .about, .sheet-demo { display: none; }
+            .start { min-height: 100svh; border-top: 0; padding-top: var(--safe-t); }
+            .start-logo { display: block; }
+        }
+        @media (display-mode: standalone) and (min-width: 701px) { .examples { grid-template: repeat(2, 1fr) / repeat(3, 1fr); } .examples button { border-bottom: 1px solid var(--rule); } }
         body.busy, body.busy * { cursor: progress !important; }
 
 
@@ -357,6 +363,7 @@
 
     <div class="start">
         <div class="start-own">
+            <img class="start-logo" src="assets/zigzag-logo.png" alt="">
             <div class="landing-buttons">
                 <button id="btnCamera" class="btn-primary">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>

@@ -2,8 +2,8 @@
 /*
  * landing.js — the live demo of the landing page.
  *
- * A printed page is drawn, lit unevenly, and the shadow of someone holding a
- * phone is laid over it where the pointer is. That "photo" goes through ZigZag
+ * A printed page is drawn, lit unevenly, and the shadow of a hand taking
+ * its photo is laid over it where the pointer is. That "photo" goes through ZigZag
  * (this repository's CPU port, in its worker) for every frame: nothing is
  * prepared in advance. The photo shows on the left of the zigzag, the output on
  * the right, and both are painted together, from the same frame.
@@ -14,7 +14,7 @@ import { ZigZag, autoSize } from './zigzag.js';
 const BUDGETS = [420_000, 700_000, 1_000_000];   // pixels per frame; the next one when frames come fast
 const FAST = 26;                 // ms
 const FACE = 'Besley, Georgia, serif';
-const PAPER = '#ece9e1', INK = '#202026';
+const PAPER = '#f1eee7', INK = '#56555b';           // a photo's ink is a gray, never black
 
 /** Deterministic noise: the page has the same grain on every visit. */
 function random(seed) {
@@ -40,7 +40,45 @@ function wrap(ctx, text, max) {
     return [...lines, line];
 }
 
-/** The page as printed: headline, text and grain, w x h CSS pixels at scale s. */
+/** Smooth noise in about [-1, 1]: random values on a grid of cells, blended. */
+function clouds(rnd, cells) {
+    const n = cells + 2, grid = Float32Array.from({ length: n * n }, () => rnd() * 2 - 1);
+    const ease = t => t * t * (3 - 2 * t);
+    return (x, y) => {                                    // x, y in [0, 1]
+        const gx = x * cells, gy = y * cells, i = Math.floor(gx), j = Math.floor(gy);
+        const u = ease(gx - i), v = ease(gy - j), o = j * n + i;
+        return (grid[o] * (1 - u) + grid[o + 1] * u) * (1 - v) + (grid[o + n] * (1 - u) + grid[o + n + 1] * u) * v;
+    };
+}
+
+/** The light of a room on a sheet that does not lie flat: a warm lamp at the top
+ *  left, daylight in a slanted strip from the right, a fold, gentle waves.
+ *  A small canvas, to be stretched and multiplied over the page. */
+function roomLight() {
+    const n = 192, c = canvas(n, n), ctx = c.getContext('2d'), img = ctx.createImageData(n, n);
+    const rnd = random(23), waves = clouds(rnd, 3), ripples = clouds(rnd, 8);
+    const spot = (x, y, cx, cy, r) => Math.exp(-((x - cx) ** 2 + (y - cy) ** 2) / (2 * r * r));
+    for (let j = 0, o = 0; j < n; j++) for (let i = 0; i < n; i++, o += 4) {
+        const x = i / n, y = j / n;
+        const sheet = 1 + 0.13 * waves(x, y) + 0.05 * ripples(x, y)
+            + 0.11 * Math.tanh((x + 0.06 * y - 0.36) * 26) * Math.exp(-(((x + 0.06 * y - 0.36) * 9) ** 2));
+        const lamp = 0.62 * spot(x, y, 0.13, 0.12, 0.30) + 0.10 * spot(x, y, 0.45, 0.62, 0.16);
+        const across = x + 0.55 * y;                      // the strip of daylight, its edges soft
+        const day = 0.24 / (1 + Math.exp(-(across - 0.78) * 22)) / (1 + Math.exp((across - 1.12) * 16));
+        const room = 0.50 - 0.12 * spot(x, y, 0.98, 1, 0.4);
+        const f = 255 * sheet;
+        img.data[o] = f * (room + lamp + day * 0.90);
+        img.data[o + 1] = f * (room + lamp * 0.95 + day * 0.97);
+        img.data[o + 2] = f * (room * 1.01 + lamp * 0.82 + day * 1.06);
+        img.data[o + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+    return c;
+}
+
+/** The page as photographed without the shadow: headline and text in uneven
+ *  toner, a slightly soft focus, the room's light and grain; w x h CSS pixels at
+ *  scale s. */
 function printPage(w, h, s, { headline, lead, print }) {
     const c = canvas(Math.round(w * s), Math.round(h * s));
     const ctx = c.getContext('2d', { willReadFrequently: true });
@@ -71,51 +109,95 @@ function printPage(w, h, s, { headline, lead, print }) {
     const below = column(lead, m, y, wide ? w * 0.4 : w - 2 * m, text, 600);
     // the small print: the hard part for a binarizer
     const small = text * (wide ? 0.68 : 0.8);
-    if (wide) column(print, w * 0.56, y, w * 0.44 - m, small, 600);
-    else column(print, m, below + small, w - 2 * m, small, 600);
+    if (wide) column(print, w * 0.56, y, w * 0.44 - m, small, 700);
+    else column(print, m, below + small, w - 2 * m, small, 700);
 
-    const img = ctx.getImageData(0, 0, c.width, c.height);
-    const rnd = random(7);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 0.25;                               // soft focus: the page over itself, half a pixel off
+    ctx.drawImage(c, 0.6, 0.6);
+    ctx.globalAlpha = 1;
+
+    const W = c.width, H = c.height, rnd = random(7), toner = clouds(rnd, 40), fibres = clouds(rnd, 150);
+    const tint = img => {
+        for (let y = 0, o = 0; y < H; y++) for (let x = 0; x < W; x++, o += 4) {
+            const ink = (240 - img.data[o]) / 150;        // 0 on paper, 1 on ink
+            const n = 3.5 * fibres(x / W, y / H) + ink * (9 + 15 * toner(x / W, y / H));
+            for (let k = 0; k < 3; k++) img.data[o + k] += n;
+        }
+        return img;
+    };
+    ctx.putImageData(tint(ctx.getImageData(0, 0, W, H)), 0, 0);
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(roomLight(), 0, 0, W, H);
+    const img = ctx.getImageData(0, 0, W, H);             // the sensor's grain, last
     for (let i = 0; i < img.data.length; i += 4) {
-        const n = (rnd() + rnd() + rnd() - 1.5) * 9;
+        const n = (rnd() + rnd() + rnd() - 1.5) * 6;
         img.data[i] += n; img.data[i + 1] += n; img.data[i + 2] += n;
     }
     ctx.putImageData(img, 0, 0);
     return c;
 }
 
-/** The shadow: a phone, the hand around it, the forearm. White where there is
- *  none, blurred, made to be multiplied over the page. */
-function castShadow() {
-    const n = 400, c = canvas(n, n), ctx = c.getContext('2d');
-    ctx.fillStyle = '#fff';
-    ctx.fillRect(0, 0, n, n);
-    ctx.fillStyle = ctx.strokeStyle = '#000';
-    ctx.lineCap = ctx.lineJoin = 'round';
-    ctx.translate(160, 140);
-    ctx.rotate(-0.22);
-    ctx.beginPath();
-    ctx.roundRect(-46, -98, 92, 188, 14);                 // the phone
-    ctx.fill();
-    ctx.lineWidth = 19;
-    for (const [y, reach] of [[-22, 66], [4, 74], [30, 72], [55, 62]]) {   // fingers around its left edge
-        ctx.beginPath(); ctx.moveTo(0, y + 16); ctx.lineTo(-reach, y); ctx.stroke();
-    }
-    ctx.lineWidth = 25;                                   // the thumb, along its right edge
-    ctx.beginPath(); ctx.moveTo(62, 84); ctx.quadraticCurveTo(84, 30, 66, -34); ctx.stroke();
-    ctx.beginPath();                                      // palm, wrist and forearm
-    ctx.moveTo(-20, 66); ctx.lineTo(74, 60); ctx.quadraticCurveTo(96, 130, 210, 330);
-    ctx.lineTo(110, 380); ctx.quadraticCurveTo(44, 190, -22, 108); ctx.closePath(); ctx.fill();
+const SPRITE = 512, UNIT = 0.5;              // the shadow's canvas, and its pixels per unit
+const PHONE = { x: 190, y: 190, h: 206 };    // the phone's centre and height, in units
 
-    // penumbra: three box blurs, near a Gaussian (canvas filters are not everywhere)
-    const img = ctx.getImageData(0, 0, n, n), r = 5, side = (2 * r + 1) ** 2;
-    let a = new Uint8Array(n * n).map((_, i) => 255 - img.data[i * 4]);
-    for (let k = 0; k < 3; k++) a = Uint8Array.from(ZigZag.boxSum(a, n, n, r), v => v / side);
-    for (let i = 0; i < n * n; i++) {
-        const v = a[i] / 255;                             // full shadow keeps some two fifths of the light, bluer
-        img.data[i * 4] = 255 * (1 - 0.60 * v);
-        img.data[i * 4 + 1] = 255 * (1 - 0.58 * v);
-        img.data[i * 4 + 2] = 255 * (1 - 0.53 * v);
+/** The outline of a right hand taking a photo, as 0/255 per pixel. The units make
+ *  a phone 100 wide (75 mm); the hand is a chain of tapering segments, joint to
+ *  joint, melted together. */
+function handShape() {
+    const c = canvas(SPRITE, SPRITE), ctx = c.getContext('2d');
+    ctx.scale(UNIT, UNIT);
+    ctx.translate(PHONE.x, PHONE.y);
+    ctx.fillStyle = '#000';
+    /** joints: [x, y, radius] each */
+    const limb = (...joints) => {
+        for (let k = 0; k < joints.length; k++) {
+            const [x, y, r] = joints[k];
+            ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+            if (!k) continue;
+            const [px, py, pr] = joints[k - 1], a = Math.atan2(y - py, x - px) + Math.PI / 2;
+            const cx = Math.cos(a), sy = Math.sin(a);
+            ctx.beginPath();
+            ctx.moveTo(px + cx * pr, py + sy * pr); ctx.lineTo(x + cx * r, y + sy * r);
+            ctx.lineTo(x - cx * r, y - sy * r); ctx.lineTo(px - cx * pr, py - sy * pr);
+            ctx.fill();
+        }
+    };
+    ctx.beginPath(); ctx.roundRect(-50, -103, 100, 206, 15); ctx.fill();
+    // the fingers wrap the back of the phone: their last two joints show, slightly
+    // fanned, the middle one furthest
+    limb([20, 0, 14], [-46, -25, 13.5], [-76, -32, 12.5], [-90, -30, 10.5]);        // index
+    limb([20, 22, 14], [-48, 1, 14], [-84, -3, 12.5], [-100, 1, 10.5]);          // middle
+    limb([20, 48, 13], [-48, 27, 13.5], [-80, 25, 12], [-94, 29, 10]);           // ring
+    limb([20, 74, 12], [-46, 52, 11.5], [-69, 52, 10], [-80, 57, 8.5]);              // little
+    limb([100, 160, 32], [98, 96, 26], [92, 50, 17], [84, 8, 15.5], [68, -26, 13], [62, -35, 10.5]);   // thumb, off the edge
+    limb([34, 60, 34], [52, 98, 42], [92, 170, 38]);                              // palm, heel of the hand
+    limb([92, 170, 36], [122, 232, 32], [152, 292, 36]);                          // wrist
+    limb([142, 276, 50], [250, 490, 68], [560, 1100, 104]);                       // sleeve
+    const px = ctx.getImageData(0, 0, SPRITE, SPRITE).data;
+    const shape = new Uint8Array(SPRITE * SPRITE).map((_, i) => px[i * 4 + 3]);
+    return blur(shape, 1).map(v => Math.max(0, Math.min(255, (v - 100) * 5)));     // skin between the joints
+}
+
+/** Two box blurs of radius r: a soft edge. */
+function blur(a, r) {
+    const side = (2 * r + 1) ** 2;
+    for (let k = 0; k < 2; k++) a = Uint8Array.from(ZigZag.boxSum(a, SPRITE, SPRITE, r), v => v / side);
+    return a;
+}
+
+/** The shadow one light casts: white where there is none, to be multiplied over
+ *  the page. The arm is higher above the page than the phone, so its edge is
+ *  softer. keep: the light left in the full shadow, per channel. */
+function castShadow(shape, near, far, keep) {
+    const c = canvas(SPRITE, SPRITE), ctx = c.getContext('2d'), img = ctx.createImageData(SPRITE, SPRITE);
+    const sharp = blur(shape, near), soft = blur(shape, far);
+    for (let y = 0, i = 0; y < SPRITE; y++) for (let x = 0; x < SPRITE; x++, i++) {
+        const up = Math.max(0, Math.min(1, (x + y - 235) / 190));
+        const v = (sharp[i] * (1 - up) + soft[i] * up) / 255;
+        for (let k = 0; k < 3; k++) img.data[i * 4 + k] = 255 * (1 - (1 - keep[k]) * v);
+        img.data[i * 4 + 3] = 255;
     }
     ctx.putImageData(img, 0, 0);
     return c;
@@ -132,7 +214,9 @@ export function startLanding({ root, text, steps, onFrame }) {
     const photoCtx = photo.getContext('2d', { willReadFrequently: true });
     const cleanCtx = clean.getContext('2d');
     const still = matchMedia('(prefers-reduced-motion: reduce)');
-    const shadow = castShadow();
+    const hand = handShape();
+    const lampShadow = castShadow(hand, 2, 6, [0.53, 0.55, 0.59]);      // the lamp's, bluish
+    const dayShadow = castShadow(hand, 7, 12, [0.80, 0.79, 0.77]);      // the window's, wider and faint
     let page = null, w = 0, h = 0;                        // the hero, in CSS pixels
     let target = null, at = null, touched = -1e9;         // the shadow: wanted, current (0-1), last moved by hand
     let playing = false, busy = false, sent = 0, frame = null, id = 0, drawn = '';
@@ -158,22 +242,25 @@ export function startLanding({ root, text, steps, onFrame }) {
         busy = false;
     }
 
-    /** The light on the page: a lamp at the top left, then the shadow. */
+    /** The photo: the lit page under the hand's two shadows. */
     function expose() {
-        const W = page.width, H = page.height;
+        const W = page.width, H = page.height, ctx = photoCtx;
         if (photo.width !== W || photo.height !== H) { photo.width = W; photo.height = H; }
-        const ctx = photoCtx;
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.globalCompositeOperation = 'source-over';
         ctx.drawImage(page, 0, 0);
         ctx.globalCompositeOperation = 'multiply';
-        const lamp = ctx.createRadialGradient(W * 0.12, 0, 0, W * 0.12, 0, Math.hypot(W, H));
-        lamp.addColorStop(0, '#fffdf6'); lamp.addColorStop(0.45, '#cfc9bd'); lamp.addColorStop(1, '#8b867d');
-        ctx.fillStyle = lamp;
-        ctx.fillRect(0, 0, W, H);
-        // the phone's centre sits at the pointer; the arm leaves by the bottom right
-        const size = Math.max(W * 0.6, H * 1.3);
         ctx.imageSmoothingQuality = 'high';
-        ctx.drawImage(shadow, at.x * W - size * 0.40, at.y * H - size * 0.35, size, size);
+        const k = Math.max(H * 0.60, W * 0.30) / PHONE.h;
+        const turn = -0.16 + 0.5 * (at.x - 0.4) - 0.2 * (at.y - 0.45);    // the arm pivots at the elbow
+        const lay = (shadow, dx, dy, grow) => {
+            const u = k * grow;
+            ctx.setTransform(1, 0, 0, 1, at.x * W + dx * k, at.y * H + dy * k);
+            ctx.rotate(turn);
+            ctx.drawImage(shadow, -PHONE.x * u, -PHONE.y * u, SPRITE / UNIT * u, SPRITE / UNIT * u);
+        };
+        lay(dayShadow, -34, 16, 1.06);
+        lay(lampShadow, 0, 0, 1);
         return ctx.getImageData(0, 0, W, H);
     }
 
