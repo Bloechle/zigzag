@@ -1,10 +1,10 @@
 <h1 align="center"><img src="assets/logo.svg" width="64" alt=""><br>ZigZag</h1>
 
-<p align="center"><a href="https://bloechle.github.io/zigzag/"><img src="assets/demo.webp" width="100%" alt="The live demo: the shadow of a hand holding a phone moves over a printed page. Left of a zigzag line is the photo, right of it ZigZag's output, which stays clean."></a></p>
+<p align="center"><a href="https://bloechle.github.io/zigzag/"><img src="assets/demo.webp" width="100%" alt="The live demo: the shadow of a hand holding a phone moves over a printed page. Left of a slanted line is the photo, right of it ZigZag's output: the background is gone, the ink, a blue pen and a red stamp stay."></a></p>
 
 <p align="center">
-<b>Turns photos of documents into clean black on white, whatever the light.</b><br>
-Document image binarization and background removal. No machine learning: one small file per language.
+<b>Removes the background of document photos, whatever the light: the ink and its colors stay.</b><br>
+In color, in gray, or down to pure black and white (binarization). No machine learning: one small file per language.
 </p>
 
 <p align="center">
@@ -24,9 +24,9 @@ ZigZag was published at ACM DocEng 2024, where it received the [Best Paper Award
 
 ## Examples
 
-![Three photographed pages, in a shadow, on crumpled paper and under a flash: the photo left of the zigzag, the output right of it](assets/before-after.jpg)
+![Three photographed pages, in a shadow, on crumpled paper and under a flash: the photo left of the line, its background removed right of it](assets/before-after.jpg)
 
-[`examples/`](examples/) holds six document photos and their default outputs (`*_ZZ.png`): a [letter](examples/01_letter.jpg) in a shadow, a [timetable](examples/02_timetable.jpg), a [manual](examples/03_manual.jpg) in weak toner, a [form](examples/04_form.jpg) on crumpled paper, a [revision sheet](examples/05_study.jpg) with highlighter and a stamp (try `-m color`), a [notice](examples/06_poster.jpg) under a flash. The web app opens each with settings chosen for it: `--weight=80 --threshold-offset=40` brings back the hairlines of the timetable. The texts are our own and the photographs simulated, so they can be shared under the repository's licence.
+[`examples/`](examples/) holds six document photos and their default outputs (`*_ZZ.png`): a [letter](examples/01_letter.jpg) in a shadow, a [timetable](examples/02_timetable.jpg), a [manual](examples/03_manual.jpg) in weak toner, a [form](examples/04_form.jpg) on crumpled paper, a [revision sheet](examples/05_study.jpg) with highlighter and a stamp, a [notice](examples/06_poster.jpg) under a flash. The web app opens each with settings chosen for it: `--weight=80 --threshold-offset=40` brings back the hairlines of the timetable. The texts are our own and the photographs simulated, so they can be shared under the repository's licence.
 
 ## Quick start
 
@@ -34,7 +34,8 @@ ZigZag was published at ACM DocEng 2024, where it received the [Best Paper Award
 
 ```sh
 pip install git+https://github.com/Bloechle/zigzag
-zigzag photo.jpg                        # writes photo_ZZ.png
+zigzag photo.jpg               # black and white: writes photo_ZZ.png
+zigzag -m color photo.jpg      # the background removed, the colors kept
 ```
 
 ```python

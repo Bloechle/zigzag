@@ -1,6 +1,6 @@
 {
     "id": "./",
-    "name": "ZigZag — Document Image Binarizer",
+    "name": "ZigZag — Document background removal",
     "short_name": "ZigZag",
     "description": "Remove shadows and uneven lighting from document photos. Runs entirely in your browser.",
     "lang": "en",

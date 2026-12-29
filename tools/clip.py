@@ -18,7 +18,7 @@ from playwright.async_api import async_playwright
 from app_check import ROOT, serve
 
 SIZE = (1200, 568)
-FRAMES, MS = 48, 70
+FRAMES, MS = 96, 90                      # a slow hand: the eye reads the page
 
 
 async def main():
@@ -35,13 +35,13 @@ async def main():
         for k in range(FRAMES + 12):                    # the first ones bring the shadow onto its path
             a = 2 * math.pi * k / FRAMES
             await page.mouse.move(box["width"] * (0.42 + 0.25 * math.sin(a)), box["height"] * (0.46 + 0.17 * math.sin(2 * a)))
-            await page.wait_for_timeout(220)
+            await page.wait_for_timeout(300)
             shots.append(Image.open(io.BytesIO(await page.screenshot(clip=box))).convert("RGB"))
         await browser.close()
     httpd.shutdown()
     shots = [s.resize((1000, round(1000 * s.height / s.width)), Image.LANCZOS) for s in shots[12:]]
     out = os.path.join(ROOT, "assets", "demo.webp")
-    shots[0].save(out, save_all=True, append_images=shots[1:], duration=MS, loop=0, quality=80, method=6)
+    shots[0].save(out, save_all=True, append_images=shots[1:], duration=MS, loop=0, quality=76, method=6)
     print(f"{out}: {len(shots)} frames, {os.path.getsize(out) / 1e6:.1f} MB")
 
 

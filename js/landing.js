@@ -5,8 +5,8 @@
  * A printed page is drawn, lit unevenly, and the shadow of a hand taking
  * its photo is laid over it where the pointer is. That "photo" goes through ZigZag
  * (this repository's CPU port, in its worker) for every frame: nothing is
- * prepared in advance. The photo shows on the left of the zigzag, the output on
- * the right, and both are painted together, from the same frame.
+ * prepared in advance. The photo shows on the left of the line, the output on the
+ * right (its background removed, its colors kept), both painted from the same frame.
  */
 
 import { ZigZag, autoSize } from './zigzag.js';
@@ -15,6 +15,8 @@ const BUDGETS = [420_000, 700_000, 1_000_000];   // pixels per frame; the next o
 const FAST = 26;                 // ms
 const FACE = 'Besley, Georgia, serif';
 const PAPER = '#f1eee7', INK = '#56555b';           // a photo's ink is a gray, never black
+const LOOK = { mode: 'color', gamma: 1.6 };             // the gray ink of a photo, brought back to dark
+const PEN = '#4660b8', STAMP = '#c4524c';
 
 /** Deterministic noise: the page has the same grain on every visit. */
 function random(seed) {
@@ -76,10 +78,42 @@ function roomLight() {
     return c;
 }
 
+/** A word circled in blue ink, by hand: the loop does not close on itself. */
+function penLoop(ctx, x, y, rx, ry, width) {
+    ctx.beginPath();
+    for (let a = -2.3; a < 4.5; a += 0.08) {
+        const grow = 1 + 0.018 * (a - 1);
+        ctx.lineTo(x + rx * grow * Math.cos(a), y + ry * grow * Math.sin(a + 0.12));
+    }
+    ctx.strokeStyle = PEN;
+    ctx.lineWidth = width;
+    ctx.lineCap = ctx.lineJoin = 'round';
+    ctx.stroke();
+}
+
+/** A red rubber stamp of a few lines, width wide, set down askew. */
+function rubberStamp(ctx, lines, x, y, width) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(-0.13);
+    ctx.fillStyle = ctx.strokeStyle = STAMP;
+    ctx.textAlign = 'center';
+    ctx.font = '700 100px Outfit, sans-serif';
+    const size = 82 * width / Math.max(...lines.map(l => ctx.measureText(l).width));
+    const height = size * (lines.length + 0.42);
+    ctx.lineWidth = size * 0.11;
+    ctx.beginPath();
+    ctx.roundRect(-width / 2, -height / 2, width, height, size * 0.22);
+    ctx.stroke();
+    ctx.font = `700 ${size}px Outfit, sans-serif`;
+    lines.forEach((l, i) => ctx.fillText(l, 0, size * (i - (lines.length - 1) / 2 + 0.35)));
+    ctx.restore();
+}
+
 /** The page as photographed without the shadow: headline and text in uneven
  *  toner, a slightly soft focus, the room's light and grain; w x h CSS pixels at
  *  scale s. */
-function printPage(w, h, s, { headline, lead, print }) {
+function printPage(w, h, s, { headline, lead, print, stamp }) {
     const c = canvas(Math.round(w * s), Math.round(h * s));
     const ctx = c.getContext('2d', { willReadFrequently: true });
     ctx.fillStyle = PAPER;
@@ -94,6 +128,9 @@ function printPage(w, h, s, { headline, lead, print }) {
     ctx.font = `700 ${big}px ${FACE}`;
     let y = m * 0.6 + big * 0.86;
     for (const line of headline) { ctx.fillText(line, m, y); y += big * 0.98; }
+    const cut = headline[0].lastIndexOf(' ') + 1;         // the pen's loop, around the first line's last word
+    const from = m + ctx.measureText(headline[0].slice(0, cut)).width, wordWidth = ctx.measureText(headline[0].slice(cut)).width;
+    const under = m + ctx.measureText(headline[1]).width;
 
     const wide = w > 800;
     const text = wide ? Math.min(30, w / 50, h / 19) : Math.max(19, w / 19);
@@ -109,8 +146,13 @@ function printPage(w, h, s, { headline, lead, print }) {
     const below = column(lead, m, y, wide ? w * 0.4 : w - 2 * m, text, 600);
     // the small print: the hard part for a binarizer
     const small = text * (wide ? 0.68 : 0.8);
-    if (wide) column(print, w * 0.56, y, w * 0.44 - m, small, 700);
-    else column(print, m, below + small, w - 2 * m, small, 700);
+    const end = wide ? column(print, w * 0.56, y, w * 0.44 - m, small, 700)
+        : column(print, m, below + small, w - 2 * m, small, 700);
+
+    penLoop(ctx, from + wordWidth / 2, m * 0.6 + big * 0.54, wordWidth * 0.56, big * 0.53, big * 0.035);
+    if (wide && h - end > big * 0.7) rubberStamp(ctx, stamp, w * 0.83, (end + h) / 2 - small * 0.7, Math.min(w * 0.2, (h - end) * 1.5));
+    else if (wide) rubberStamp(ctx, stamp, (under + w - m * 0.5) / 2, m * 0.6 + big * 1.56, Math.min(w - under - m * 1.6, big * 1.7));
+    else rubberStamp(ctx, stamp, w * 0.68, h - m - w * 0.12, w * 0.4);
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 0.25;                               // soft focus: the page over itself, half a pixel off
@@ -199,7 +241,7 @@ function castShadow(shape, near, far, keep) {
 export function startLanding({ root, text, steps, onFrame }) {
     const photo = root.querySelector('.photo'), clean = root.querySelector('.clean');
     const photoCtx = photo.getContext('2d', { willReadFrequently: true });
-    const cleanCtx = clean.getContext('2d');
+    const cleanCtx = clean.getContext('2d', { willReadFrequently: true });
     const still = matchMedia('(prefers-reduced-motion: reduce)');
     const hand = handShape();
     const lampShadow = castShadow(hand, 2, 6, [0.57, 0.585, 0.62]);      // the lamp's, bluish
@@ -258,10 +300,10 @@ export function startLanding({ root, text, steps, onFrame }) {
         const explaining = onScreen(steps.photo);
         if ((now - touched > 4000 || !onScreen(root)) && !still.matches) {     // nobody at the pointer: drift
             const t = now / 1000;
-            target = { x: 0.40 + 0.24 * Math.sin(t * 0.55), y: 0.44 + 0.16 * Math.sin(t * 0.83 + 1) };
+            target = { x: 0.40 + 0.24 * Math.sin(t * 0.25), y: 0.44 + 0.16 * Math.sin(t * 0.37 + 1) };
         }
         target ??= { x: 0.36, y: 0.46 };
-        at = at ? { x: at.x + (target.x - at.x) * 0.22, y: at.y + (target.y - at.y) * 0.22 } : { ...target };
+        at = at ? { x: at.x + (target.x - at.x) * 0.14, y: at.y + (target.y - at.y) * 0.14 } : { ...target };
         const key = `${(at.x * w).toFixed(0)} ${(at.y * h).toFixed(0)} ${explaining}`;
         if (key === drawn) return;                        // nothing moved
         drawn = key;
@@ -272,9 +314,9 @@ export function startLanding({ root, text, steps, onFrame }) {
         if (worker) {
             const data = frame.data.slice();
             worker.postMessage({ image: { data, width: frame.width, height: frame.height } }, [data.buffer]);
-            worker.postMessage({ id: ++id, opts: { size } });
+            worker.postMessage({ id: ++id, opts: { ...LOOK, size } });
         } else {
-            paint(ZigZag.process(frame, { size }));
+            paint(ZigZag.process(frame, { ...LOOK, size }));
         }
     }
 
@@ -283,7 +325,7 @@ export function startLanding({ root, text, steps, onFrame }) {
         if (clean.width !== res.width || clean.height !== res.height) { clean.width = res.width; clean.height = res.height; }
         cleanCtx.putImageData(new ImageData(res.data, res.width, res.height), 0, 0);
         photo.style.visibility = 'visible';
-        explain(res.info);
+        explain();
         onFrame?.(ms, frame.width, frame.height);
         busy = false;
         quick = ms < FAST ? quick + 1 : 0;
@@ -291,7 +333,7 @@ export function startLanding({ root, text, steps, onFrame }) {
     }
 
     /** The method's steps on a crop of the frame around the headline's end. */
-    function explain(info) {
+    function explain() {
         if (!onScreen(steps.photo)) return;
         const W = frame.width, H = frame.height;
         const cw = Math.min(W, 400), ch = Math.min(H, 300);
@@ -305,7 +347,6 @@ export function startLanding({ root, text, steps, onFrame }) {
         const paper = Uint8Array.from(gray, (v, i) => v >= 0.9 * sum[i] / area[i] ? 1 : 0);
         const count = ZigZag.boxSum(paper, cw, ch, r);
         const light = ZigZag.boxSum(gray.map((v, i) => v * paper[i]), cw, ch, r);
-        const even = i => count[i] ? Math.min(255, 256 * gray[i] / Math.max(1, light[i] / count[i])) : 255;
         const show = (c, rgb) => {
             c.width = cw; c.height = ch;
             const out = new ImageData(cw, ch), px = out.data;
@@ -319,7 +360,8 @@ export function startLanding({ root, text, steps, onFrame }) {
         show(steps.photo, i => same(gray[i]));
         show(steps.paper, i => paper[i] ? same(gray[i]) : [0, 83, 147]);
         show(steps.light, i => same(count[i] ? light[i] / count[i] : 0));
-        show(steps.result, i => same(even(i) >= info.threshold ? 255 : 0));
+        const out = cleanCtx.getImageData(x0, y0, cw, ch).data;
+        show(steps.result, i => out.subarray(i * 4, i * 4 + 3));
     }
 
     root.addEventListener('pointermove', e => {
@@ -328,7 +370,7 @@ export function startLanding({ root, text, steps, onFrame }) {
         touched = performance.now();
     });
     new ResizeObserver(layout).observe(root);
-    document.fonts.load('700 40px Besley').catch(() => {}).then(layout);
+    Promise.all(['Besley', 'Outfit'].map(f => document.fonts.load(`700 40px ${f}`))).catch(() => {}).then(layout);
 
     return {
         /** Only while the landing page is on screen. */

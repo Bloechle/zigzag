@@ -103,8 +103,8 @@ SAME_AS_PORT = """async settings => {
 
 
 # What index.html opens these two examples with (EXAMPLE_SETTINGS)
-LETTER = {"thresholdOffset": 30}
-FORM = {"weight": 80, "thresholdOffset": 10}
+LETTER = {"mode": "color", "thresholdOffset": 30}
+FORM = {"mode": "color", "weight": 80, "thresholdOffset": 10}
 
 
 # The share of black in the demo's output.
@@ -112,7 +112,7 @@ DEMO_INK = """() => {
     const c = document.querySelector('#demo .clean');
     const px = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
     let n = 0;
-    for (let i = 0; i < px.length; i += 4) n += px[i] === 0;
+    for (let i = 0; i < px.length; i += 4) n += px[i] < 128;
     return n / (px.length / 4);
 }"""
 
@@ -202,19 +202,18 @@ async def main():
         c.ok(await page.evaluate("document.getElementById('landing').scrollWidth") <= 390, "the landing page fits a phone")
 
         # settings saved by 1.1 (Window still on the old 30 px default) move to Auto;
-        # a Color mode saved before 1.3.6 (the app no longer offers it) opens in B&W;
+        # B&W saved while it was the default (before 1.7.3) opens in Color;
         # Specks saved On (the default before 1.4) starts Off
         await page.evaluate("localStorage.setItem('zigzag.prefs', JSON.stringify("
-                            "{mode: 'color', size: 30, weight: 90, thr: 0, specks: true}))")
+                            "{mode: 'binary', size: 30, weight: 90, thr: 0, specks: true}))")
         await page.reload()
         await page.wait_for_function("document.getElementById('gpuStatus').textContent !== ''")
         c.ok("WebGPU" in await page.inner_text("#gpuStatus"), "GPU backend detected")
         c.ok(await page.inner_text("#valSize") == "Auto", "old default Window migrated to Auto")
-        c.ok(await page.get_attribute(".mode-btn.active", "data-mode") == "binary"
-             and not await page.query_selector("[data-mode=color]"), "saved Color mode opens in B&W")
+        c.ok(await page.get_attribute(".mode-btn.active", "data-mode") == "color", "old default B&W migrated to Color")
         c.ok(not await page.is_checked("#swSpecks"), "Specks saved On before 1.4 starts Off")
         c.ok(await page.get_attribute("#slWeight", "aria-valuetext") == "90 %"
-             and await page.get_attribute("[data-mode=binary]", "aria-pressed") == "true",
+             and await page.get_attribute("[data-mode=color]", "aria-pressed") == "true",
              "sliders and mode buttons tell assistive tech their state")
 
         await page.click("[data-example='01_letter']")
@@ -248,10 +247,10 @@ async def main():
         await page.set_input_files("#fileGallery", os.path.join(ROOT, "examples", "06_poster.jpg"))
         await badge_with(page, "1390×")
         c.ok(await page.inner_text("#valThr") == "0"
-             and await page.get_attribute(".mode-btn.active", "data-mode") == "binary", "a photo opens with the user's settings, not the example's")
+             and await page.get_attribute(".mode-btn.active", "data-mode") == "color", "a photo opens with the user's settings, not the example's")
         await page.click("[data-mode=gray]")
         prefs = await page.evaluate("localStorage.getItem('zigzag.prefs')")
-        c.ok('"v":3' in prefs and '"mode":"gray"' in prefs and '"thr":0' in prefs, f"settings saved: {prefs}")
+        c.ok('"v":4' in prefs and '"mode":"gray"' in prefs and '"thr":0' in prefs, f"settings saved: {prefs}")
         await page.click("#btnHome")
         c.ok(await page.is_visible("#landing"), "the logo goes home")
         c.ok(not errors, "no page errors" + (f": {errors}" if errors else ""))
@@ -283,7 +282,7 @@ async def main():
             await cpu_page.evaluate("document.getElementById('btnSave').click()")
         png = open(await (await d.value).path(), "rb").read()
         c.ok(await cpu_page.evaluate(PNG_IS_RESULT, base64.b64encode(png).decode())
-             and await cpu_page.evaluate(SAME_AS_PORT, {**LETTER, "weight": 100}), "Save right after a slider saves its result")
+             and await cpu_page.evaluate(SAME_AS_PORT, {**LETTER, "mode": "binary", "weight": 100}), "Save right after a slider saves its result")
         await cpu_page.click("#btnRotate")
         await cpu_page.click("#btnRotate")
         await cpu_page.click("#btnRotate")
@@ -352,7 +351,7 @@ async def main():
         httpd.shutdown()                  # a real outage: the server is gone
         httpd.server_close()
         await page.goto(url + "?source=pwa")
-        c.ok(await page.title() == "ZigZag — Document Image Binarizer", "page reloads offline")
+        c.ok(await page.title() == "ZigZag — Document background removal", "page reloads offline")
         await browser.close()
 
     print(f"\n{c.failures} failure(s)" if c.failures else "\nweb app OK")
