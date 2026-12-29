@@ -2,6 +2,34 @@
 
 Versions are shared by the three ports (Python, Java, JavaScript), which stay bit-identical. A minor version may change the default output; each entry says how to reproduce the previous one.
 
+## 1.7.0 — 2026-12-29
+
+**Default output changed on clean two-level pages only, which came out blank; no option brings that back. Photos are unchanged, bit for bit** (the six examples are the proof). After a full audit.
+
+Quality
+- Fixed: a page of pure black on pure white (a 1-bit scan, a fax, ZigZag's own output) lost all its ink. Otsu's first maximum was the ink level itself, and ink is what lies *below* the threshold. When the levels after the maximum are empty, the threshold is now the middle of that gap. An image small enough to have empty levels around its threshold may also change slightly.
+- `despeckle auto` no longer removes dots, commas and accents: a small speck is kept when it is dark (a pixel under 0.7 × the threshold) or within size / 6 of a larger component. It removed every speck under `size² / 225` pixels before; that area given as a number still does.
+
+Speed, same output
+- Python: every pixel-wise step runs in strips, on all cores: 2 to 3 times as fast on two cores (binary 250 → 125 ms, color 550 → 165 ms on the 5.4 MP example), with much less memory traffic.
+- Java and JavaScript: about 10 % faster (no division for paper pixels, a lighter histogram; in JavaScript the 2× samples are computed only near ink, as in Python).
+
+Reading files
+- Java: photos are turned upright (the EXIF orientation was ignored, so a phone's portrait photos came out sideways); a damaged file no longer stops a batch; a CMYK JPEG is refused rather than misread; a full-width sub-image given to the API reads its own rows. `ZigZag.read(File)` is public.
+- Python: paths with accents work on Windows; samples that are not uint8 are refused. `read_rgb(path)` is public.
+- Both: transparent images are laid on white paper, as in the web app (black ink on a transparent page came out blank); two inputs that would write the same output are reported instead of overwritten; patterns accept `[`, `{` and a leading `./`, and Java's work on Windows; output is always PNG; the CSV gains `gamma`.
+- JavaScript: `process` refuses data that is not RGBA.
+
+Web app
+- Save and Copy always write the image and settings on screen: after a file that did not open, during a run or right after a slider or a rotation, they could write the previous picture, even under the new name.
+- Six examples to try, each a before/after thumbnail. The browser's Back closes the image instead of leaving the app. Quick rotations all count.
+- Keyboard and small screens: Space presses the focused button, sliders show their focus, the landing page and settings scroll on a phone held sideways, sliders and switches have a 3:1 contrast.
+
+Repository
+- `pip install git+https://github.com/Bloechle/zigzag` (command `zigzag`) and `npm install github:Bloechle/zigzag`; the module now also loads on Node 18.
+- `tools/speed.py` measures the README's speed figures; `tools/visuals.py` regenerates everything made from the examples.
+- `tools/parity.py` adds clean, near-white, transparent and rotated images (1122 comparisons), the committed examples as a reference, damaged files in a batch, and the version number. `tools/app_check.py` covers the fixes above.
+
 ## 1.6.0 — 2026-11-22
 
 **Default output changed in gray: its gamma is 1.5.** Reproduce 1.5 with `-g 1` (Python), `--gamma=1` (Java), `{ gamma: 1 }` (JavaScript, WebGPU). Binary and color are unchanged.

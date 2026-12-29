@@ -17,3 +17,9 @@ _ai-*
 
 ### IntelliJ build output ###
 out/
+
+### Packaging ###
+build/
+dist/
+*.egg-info/
+node_modules/

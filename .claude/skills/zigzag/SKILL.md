@@ -1,6 +1,6 @@
 ---
 name: zigzag
-description: "Develop Jean-Luc Bloechle's ZigZag repository (Bloechle/zigzag, public, AGPL): the document binarization algorithm of DocEng 2024 in three bit-identical ports (ports/zigzag.py, ports/ZigZag.java on Java 11+, js/zigzag.js), the WebGPU accelerator (js/zigzag-gpu.js), the PWA web app (index.html, sw.js) published by GitHub Pages, and its two gates (tools/parity.py, tools/app_check.py). Use it for any change to a port, the app, the gates, the defaults (automatic size, despeckle, weight), a release or the docs of this repo. Benchmarking ZigZag against other methods (binbench, db50, the sweeps behind the defaults, DocEng/ICDAR competitions) is NOT here: it lives in the private repository Bloechle/UniFR (skill zigzag-eval)."
+description: "Develop Jean-Luc Bloechle's ZigZag repository (Bloechle/zigzag, public, AGPL): the document binarization algorithm of DocEng 2024 in three bit-identical ports (ports/zigzag.py, ports/ZigZag.java on Java 11+, js/zigzag.js), the WebGPU accelerator (js/zigzag-gpu.js), the PWA web app (index.html, sw.js) published by GitHub Pages, and its two gates (tools/parity.py, tools/app_check.py). Use it for any change to a port, the app, the gates, the defaults (automatic size, despeckle, weight), a release or the docs of this repo. Comparing ZigZag with other methods is NOT here: that evaluation is kept outside this repository."
 ---
 
 # ZigZag — working on the repository
@@ -8,15 +8,12 @@ description: "Develop Jean-Luc Bloechle's ZigZag repository (Bloechle/zigzag, pu
 Read `AGENTS.md` first (map, rules, gates). This skill carries what the card does not:
 how the ports stay identical, the defaults and why, the pitfalls already paid for,
 and the release procedure. It lives in the repo and is updated by commit, in the same
-commit as the change it records. The evaluation (binbench, the db50 results, the sweeps
-behind each default, competition notes) lives in the private repository `Bloechle/UniFR`
-(`research/zigzag/`, skill `zigzag-eval`).
+commit as the change it records.
 
 **What is public**: what anyone can check from this repository alone — the algorithm, the
 defaults and their rules, a one-line reason for each, speed, parity. **What is not**:
-anything that compares ZigZag with other methods or rests on our own test pages (scores,
-sweeps, the measured gain of a default, rankings, competition remarks). Moving a fact
-across that line is Jean-Luc's decision, never a side effect of a commit.
+comparisons with other methods, scores, sweeps, competition remarks, and where they are
+kept. Moving a fact across that line is Jean-Luc's decision, never a side effect of a commit.
 
 ## The pipeline, in the order the code runs it
 
@@ -25,10 +22,10 @@ across that line is Jean-Luc's decision, never a side effect of a commit.
    (zero-padded sums divided by the true clamped pixel count).
 3. Pass B: `fg = 255` where `gray >= mean of background pixels` (or no background in the
    window), else `min(255, gray × 256 / max(1, mean_bg))`.
-4. Otsu on the `fg` histogram with a 10 % margin crop, first maximum, capped at 250;
-   plus `threshold_offset`, clamped to 0–255.
+4. Otsu on the `fg` histogram with a 10 % margin crop, first maximum — or the middle of
+   the empty levels that follow it — capped at 250; plus `threshold_offset`, clamped to 0–255.
 5. Despeckle (off by default since 1.4): 8-connected components of `fg < thr` smaller
-   than the area become 255.
+   than the area become 255; with `auto`, only those that are faint and isolated.
 6. Output: binary (2× by default), gray or color, all three from the cleaned `fg`.
 7. Gamma (1.5; default since 1.6: `GRAY_GAMMA` 1.5 in gray, 1 in color): gray and color levels through a 256-entry table,
    `floor(255 × (v/255)^gamma + 0.5)` — on the 8-bit output, never on `fg`, so the
@@ -49,23 +46,23 @@ three modes and both resolutions.
   content, and parity and reproducibility with it.
 - **weight: 90.** 85–90 suits clean and degraded pages alike; 100 is too strict. The old
   advice to lower it to ~60 for degraded documents is withdrawn — do not reintroduce it.
-- **despeckle: 0 (off) since 1.4.** `auto` gives `round(size² / 225)`, written
-  `(2·size² + 225) div 450` in integers (2 px at size 20, 4 at 30, 12 at 52, 26 at 77):
-  dark, noisy pages lose their salt-and-pepper. It was the default in 1.2–1.3 and was
-  withdrawn (Jean-Luc's call, 2026-10-18): the area follows the image, not the print, so
-  small text at a high resolution lost its i-dots — on our own `01_letter.jpg` at 25 px.
-  Do not make a despeckle the default again unless it provably keeps dots and
-  punctuation (e.g. a speck next to a larger component is kept); a size-only rule cannot.
+- **despeckle: 0 (off) since 1.4.** `auto` takes the area `round(size² / 225)`, written
+  `(2·size² + 225) div 450` in integers (2 px at size 20, 4 at 30, 12 at 52, 26 at 77), and
+  since 1.7 spares two kinds of speck: dark ones (a pixel under `FAINT` = 0.7 × the
+  threshold; grain stays close to it) and those with a pixel within `size // 6` of a
+  component that is kept (box sum of the kept mask > 0). Both are needed: dot leaders are
+  dark but isolated, the i-dots of a blurred photo faint but close to their stem. The size
+  alone (the default of 1.2–1.3) ate i-dots, which is why the default went off (Jean-Luc's
+  call, 2026-10-18); making the 1.7 rule the default again is his call too.
+  Given as a number, the area removes every smaller component.
   Conventions: Python `None`/`'auto'`, Java `AUTO`, JS `'auto'` (JS `null` = default 0).
-
-The measurements behind these choices are in `Bloechle/UniFR` (private); quote none of
-them here.
 
 ## How the ports stay identical
 
-`tools/parity.py` is the proof (13 images × 3 modes × 11 parameter sets × 2 ports = 858
+`tools/parity.py` is the proof (17 images × 3 modes × 11 parameter sets × 2 ports = 1122
 comparisons, plus the size rule on ~10 000 dimensions and the gamma curve of 108 gammas;
-CI runs it on JDK 11, 21 and 25).
+CI runs it on JDK 11, 21 and 25). Parity cannot see the three ports drifting together: the
+gate also compares the default output with the committed `examples/*_ZZ.png`.
 What it relies on:
 
 - **Same float64 operations, same order** wherever the values are not integers:
@@ -91,10 +88,9 @@ What it relies on:
   node, joined to the touching runs of the row above), the size stored negative at the
   root — 1.7× faster than a node per pixel on a text page.
 
-## Speed: what is done, and where it is (1.3)
+## Speed: what is done, and where it is
 
-`examples/01_letter.jpg` (5.4 MP), binary output, two cores: Python 0.47 s, JS 0.33 s, Java 0.14 s
-(the 1.3 CHANGELOG figures were measured on the former 5.6 MP example).
+`python tools/speed.py` (best of N per mode, the three ports): the README's figures come from it.
 
 - **No incubator or preview code, in any port** (Jean-Luc's rule). The Java port had
   Vector API kernels in 1.3.0–1.3.1 (Pass A, Pass B, the 2× binarization, the coverage):
@@ -108,13 +104,18 @@ What it relies on:
 - **Java**: integer box sums sharing their scratch buffers, rows in parallel
   (`IntStream.parallel`), gray straight from the JPEG raster bytes, the color output
   written into the raster.
-- **Python**: the 2× samples only around the ink. A sample reads the 3×3 neighbourhood;
+- **Python** (1.7): pixel-wise steps in strips of 64 rows on a thread pool (NumPy and OpenCV
+  release the GIL). Half the gain comes from the strips alone, even on one core: whole-image
+  float64 temporaries spend their time in page faults. The GPU backend takes one strip, the image.
+- **Pass B in integers** (Java, JS): `v >= sum / cnt` is `v * cnt >= sum` exactly (the quotient
+  is at least 1/cnt away from an integer it does not equal), so paper needs no division.
+- **Python and JS**: the 2× samples only around the ink. A sample reads the 3×3 neighbourhood;
   when all nine values are ≥ the (integer) threshold the sample is too — T/4 and 3T/4 are
   exact and rounding is monotonic — so paper needs no arithmetic. The converse does not
   hold (values all below T can round up to T): never skip the ink side.
 - **JS**: no SIMD (WebAssembly would be a rewrite); int32 sums with `| 0`, the vertical
   pass as "row y-1 plus the entering row minus the leaving row", per-column window
-  counts. Its remaining time is the divisions of Pass A and Pass B.
+  counts. Its remaining time is the divisions of Pass A and of Pass B's darker pixels.
 - **Web app, CPU path** (1.3.1): `zigzag-worker.js` coordinates helper workers (the same
   file) that each compute `ZigZag.foreground` for a band of rows `[y0, y1)` from the rows
   `ZigZag.bandRows` gives, `[y0-2r, y1+2r)` — Pass A needs r rows of mask around Pass B's
@@ -126,17 +127,21 @@ What it relies on:
   of 9: serial 750–1080 ms, bands 600–790 ms in binary (the VM is noisy); worth keeping
   for browsers without WebGPU on multi-core phones. `parity.py` checks the bands, sliced
   rows included; `app_check.py` compares the worker's result with `ZigZag.process`.
-- Measured and rejected: computing the Pass B division only on pixels darker than their
-  background (53 % of a page are, no gain); a full 16 MB RGB→gray lookup table; a
+- Measured and rejected: a full 16 MB RGB→gray lookup table; a
   WebAssembly Pass B (about 1.5× the JS loop, and WASM SIMD has no float64 division to
   gain on — not worth a fourth port).
-- The speed figures are measured with `research/zigzag/speed.py` of `Bloechle/UniFR` (best of six
-  runs per mode, the three ports of a clone of this repo).
 
 ## Pitfalls already paid for
 
 - Java `TYPE_BYTE_GRAY` / `TYPE_USHORT_GRAY` + `getRGB()` applies a silent linear→sRGB
   conversion (1 → 13, 128 → 186). Read raster samples; `getRGB()` only for palettes.
+- Reading files: `ImageIO.read` ignores EXIF orientation, throws on damaged files and hands over
+  CMYK as three bands; `ZigZag.read` deals with the three. OpenCV's `IMREAD_COLOR` drops alpha:
+  `read_rgb` lays the image on white, with the same integer formula as Java's `onWhite`.
+- Otsu's first maximum on two levels is the ink level itself, and ink is `fg < thr`: a clean
+  black-on-white page came out blank until 1.7. Keep the gap rule and the `two_level` image.
+- The app: Save, Copy and Rotate wait for `idle()`; the name and size of an image are set only
+  once it is decoded. A new way to open or export goes through `openImage` / `exportBlob`.
 - Glob: both CLIs expand `*`, `?`, `**` themselves (Windows shells don't). Java's `**`
   must span a directory, so the collapsed form (`/**/` → `/`, leading `**/` removed) is
   matched too; a wildcard in a folder name walks from the fixed prefix.
@@ -189,31 +194,27 @@ What it relies on:
 - Award wording: DocEng '24 Best Paper Award, linked to ACM's list
   (acm.org/conferences/best-paper-awards-2024); sigweb.org/awards is Hypertext's Engelbart
   page. The 2024 competition is cited for what its abstract states (23 new and 75 classical
-  algorithms assessed); no ranking is claimed here — that is evaluation, see UniFR.
+  algorithms assessed); no ranking is claimed here.
 - IntelliJ builds into `out/`; it stays in `.gitignore`.
 
 ## Releasing a version
 
 1. Change the three ports together; `python tools/parity.py`.
 2. Version in `ports/zigzag.py` (`__version__`), `ports/ZigZag.java` (`VERSION`),
-   `js/zigzag.js` (`VERSION`), `CITATION.cff`; CHANGELOG entry saying how to reproduce
+   `js/zigzag.js` (`VERSION`), `package.json`, `CITATION.cff` (`parity.py` checks they agree);
+   CHANGELOG entry saying how to reproduce
    the previous output when the default changes.
-3. Regenerate `examples/*_ZZ.png` with `python ports/zigzag.py "examples/*.jpg" -o examples/`
-   (quote the pattern: the CLI expands it, also on Windows).
+3. `python tools/visuals.py`: `examples/*_ZZ.png`, the app's thumbnails, the README's picture.
 4. Touching the app: bump `CACHE` in `sw.js`; `python tools/app_check.py`.
-5. Push to `main` (this publishes the app). The private benchmark loads the port from a
-   clone, so nothing needs copying; a default change is measured there before it ships.
+5. Push to `main` (this publishes the app), then tag `vX.Y.Z` with a GitHub release.
 
-## Where this stands (2026-11-22)
+## The examples
 
-Version 1.6.0 (gray's default gamma 1.5 — Jean-Luc's call, 2026-11-22; color and binary unchanged); 1.5.0 the gamma
-option; before it, 1.4.0: automatic size (1.1) is the default; the despeckle (default in 1.2–1.3.8) is off since 1.4.0; 1.3 is the same
-output, faster in all ports, 1.3.1 spreads the app's CPU path over the cores, and 1.3.2
-removes the incubating Vector API (Java 11+ again); 1.3.3 is an audit's fixes, 1.3.4 stateless band helpers, 1.3.5 our own examples, 1.3.6 an app without Color (Jean-Luc's call: the demo shows B&W and Gray; the ports keep color), 1.3.7 the app's audit (share target, open with, updates, accessibility), 1.3.8 the toolbar and settings layout (Save primary, one row from 720 px, settings as a floating card on desktop, the badge a one-line summary with the parameters behind `?`), 1.4.0 the despeckle off by default (it ate i-dots). Both gates in CI. Open option: band-parallel output stage (the
-serial remainder, ~134 ms binary on a 5.6 MP photo).
+Six synthetic photos of original pages (text of our own, camera simulated). Never add
+third-party images. An example must lose no text and leave no shadow black in its default
+output (Jean-Luc's bar: ten were made, six kept).
 
-The six examples (1.3.5) are synthetic photos of original pages, generated by `research/zigzag/examples.py`
-in `Bloechle/UniFR` (binbench's renderer and camera model, fixed seeds). The former two came
-from a third-party dataset (WEZUT, ZUT Szczecin) and are gone; never add third-party images.
-An example must lose no text and leave no shadow black in its default output (Jean-Luc's bar:
-ten were made, six kept).
+## Open
+
+- Band-parallel output stage in the web app's worker (the serial remainder).
+- A dark area much larger than the window (a black banner) turns white inside.

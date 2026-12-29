@@ -18,7 +18,8 @@
  * Imports from zigzag.js the option resolution, the Otsu threshold and the
  * despeckle, so the two backends can never silently diverge on them.
  *
- * Copyright (c) Jean-Luc Bloechle - AGPL v3
+ * Copyright (c) Jean-Luc Bloechle
+ * SPDX-License-Identifier: AGPL-3.0-only
  *
  * Usage:
  *   import { ZigZagGPU } from './zigzag-gpu.js';
@@ -336,7 +337,7 @@ export class ZigZagGPU {
     #fgKey     = null;     // "size:weight" of the cached foreground buffer
     #otsu      = 127;      // threshold matching the cached foreground
     #fgHost    = null;     // CPU copy of that foreground, read back on demand
-    #cleanKey  = null;     // "threshold:area" of the despeckled foreground
+    #cleanKey  = null;     // "threshold:area:autoSpecks" of the despeckled foreground
     #maxPixels = 0;        // largest image the device limits allow
 
     static isSupported() { return typeof navigator !== 'undefined' && !!navigator.gpu; }
@@ -399,8 +400,8 @@ export class ZigZagGPU {
         if (!this.#imgWidth) throw new Error('Call uploadImage() first');
         const w = this.#imgWidth, h = this.#imgHeight;
         // same defaults and validation as the CPU port (size: auto from the diagonal)
-        const { mode, size, weight, upsample, thresholdOffset: offset, despeckle: minArea, gamma, auto } =
-            resolveOptions(opts, w, h);
+        const o = resolveOptions(opts, w, h);
+        const { mode, size, weight, upsample, thresholdOffset: offset, despeckle: minArea, gamma, auto } = o;
         if (size > GPU_MAX_SIZE) {
             throw new RangeError(`size ${size} exceeds the GPU limit (${GPU_MAX_SIZE}); use the CPU port`);
         }
@@ -416,7 +417,7 @@ export class ZigZagGPU {
         }
         const thr = Math.min(255, Math.max(0, this.#otsu + offset));
         const info = { size, autoSize: auto, weight, otsu: this.#otsu, threshold: thr, despeckle: minArea, gamma };
-        const fg = minArea > 1 ? await this.#despeckled(thr, minArea) : B.foreground;
+        const fg = minArea > 1 ? await this.#despeckled(thr, o) : B.foreground;
 
         // ─── output stage ───
         const is2x = mode === 'binary' && upsample;
@@ -458,12 +459,12 @@ export class ZigZagGPU {
         return { data: mode === 'binary' ? data : applyGamma(data, gamma), width: outW, height: outH, info };
     }
 
-    /** The foreground with ink specks under minArea turned to paper, as a GPU
+    /** The foreground with its small ink specks turned to paper, as a GPU
      *  buffer: read back once per foreground, cleaned by the CPU port's own
      *  despeckle(), uploaded, and cached for this threshold and area. */
-    async #despeckled(thr, minArea) {
+    async #despeckled(thr, o) {
         const B = this.#bufs;
-        const key = thr + ':' + minArea;
+        const key = [thr, o.despeckle, o.autoSpecks].join(':');
         if (this.#cleanKey === key) return B.cleaned;
         const w = this.#imgWidth, h = this.#imgHeight, bytes = w * h * 4;
         if (!this.#fgHost) {
@@ -477,7 +478,7 @@ export class ZigZagGPU {
             B.outStaging.unmap();
         }
         const fg = this.#fgHost.slice();
-        despeckle(fg, w, h, thr, minArea);
+        despeckle(fg, w, h, thr, o);
         this.#device.queue.writeBuffer(B.cleaned, 0, fg);
         this.#cleanKey = key;
         return B.cleaned;

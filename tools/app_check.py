@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-only
 """
 Web app check — the gate for index.html, the browser ports and the service worker.
 
@@ -10,8 +11,9 @@ software WebGPU adapter (SwiftShader), and checks:
      on and off: binary output identical, gray/color within the documented
      float32 tolerance (a handful of pixels off by one gray level).
   2. The app itself: example photo processed, automatic window, the badge's
-     parameters behind ?, mode switch, Specks switch, Reset, settings migrated from an older version, no errors;
-     then the same photo in a browser without WebGPU (CPU port in its worker).
+     parameters behind ?, mode switch, Specks switch, Reset, settings migrated from an
+     older version, no errors; then the same photo in a browser without WebGPU (CPU port
+     in its worker): Save, Rotate and New during a run, a broken file, Space, Back.
   3. Installed: an image shared to the app (share_target) opens; then the page
      reloads with the server stopped (offline).
 
@@ -20,8 +22,10 @@ software WebGPU adapter (SwiftShader), and checks:
 """
 
 import asyncio
+import base64
 import functools
 import http.server
+import math
 import os
 import sys
 import threading
@@ -44,15 +48,16 @@ GPU_VS_CPU = """async () => {
     await gpu.init();
     await gpu.uploadImage(img);
     const rows = [];
-    for (const mode of ['binary', 'gray', 'color']) for (const [despeckle, gamma] of [['auto', null], [0, 1], [0, 2]]) {
-        const a = ZigZag.process(img, { mode, despeckle, gamma });
-        const b = await gpu.process({ mode, despeckle, gamma });
+    for (const mode of ['binary', 'gray', 'color']) for (const opts of [
+        { despeckle: 'auto' }, {}, { gamma: 2 }, { weight: 70, thresholdOffset: -20, upsample: false, despeckle: 30 }]) {
+        const a = ZigZag.process(img, { mode, ...opts });
+        const b = await gpu.process({ mode, ...opts });
         let diff = 0, dmax = 0;
         for (let i = 0; i < a.data.length; i++) {
             const d = Math.abs(a.data[i] - b.data[i]);
             if (d) { diff++; dmax = Math.max(dmax, d); }
         }
-        rows.push({ mode, despeckle, gamma, info_gamma: a.info.gamma ?? 1, shape: a.width === b.width && a.height === b.height,
+        rows.push({ mode, opts: JSON.stringify(opts), gamma: a.info.gamma, shape: a.width === b.width && a.height === b.height,
                     frac: diff / a.data.length, dmax,
                     info: JSON.stringify(a.info) === JSON.stringify(b.info) });
     }
@@ -82,16 +87,48 @@ class Checks:
 
 
 # The binary result on screen against the CPU port run on the same source.
-SAME_AS_PORT = """async () => {
+SAME_AS_PORT = """async weight => {
     const { ZigZag } = await import('./js/zigzag.js');
     const src = document.getElementById('canvasOriginal');
     const img = src.getContext('2d').getImageData(0, 0, src.width, src.height);
-    const ref = ZigZag.process(img, { mode: 'binary' });
+    const ref = ZigZag.process(img, { mode: 'binary', weight });
     const out = document.getElementById('canvasResult');
     if (out.width !== ref.width || out.height !== ref.height) return false;
     const got = out.getContext('2d').getImageData(0, 0, out.width, out.height).data;
     return got.every((v, i) => v === ref.data[i]);
 }"""
+
+
+SET_WEIGHT = """index => {
+    const slider = document.getElementById('slWeight');
+    slider.value = index;
+    slider.dispatchEvent(new Event('input'));
+}"""
+
+PNG_IS_RESULT = """async base64 => {
+    const bmp = await createImageBitmap(await (await fetch('data:image/png;base64,' + base64)).blob());
+    const c = document.getElementById('canvasResult');
+    if (bmp.width !== c.width || bmp.height !== c.height) return false;
+    const ctx = new OffscreenCanvas(bmp.width, bmp.height).getContext('2d');
+    ctx.drawImage(bmp, 0, 0);
+    const a = ctx.getImageData(0, 0, c.width, c.height).data;
+    const b = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    return a.every((v, i) => v === b[i]);
+}"""
+
+
+async def saved(page):
+    """Click Save; the file's name and its PNG header's (width, height)."""
+    async with page.expect_download() as d:
+        await page.click("#btnSave")
+    d = await d.value
+    head = open(await d.path(), "rb").read(24)
+    return d.suggested_filename, (int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big"))
+
+
+async def shape(page):
+    return tuple(await page.evaluate(
+        "(({ width, height }) => [width, height])(document.getElementById('canvasOriginal'))"))
 
 
 SHARE_FORM = """() => {
@@ -124,8 +161,8 @@ async def main():
             tol = 0 if r["mode"] == "binary" else GRAY_TOLERANCE
             # a level off by one on the GPU stays off by one through the gamma's table, its slope
             # at most the gamma (2: a step of 1 near white becomes 2)
-            c.ok(r["shape"] and r["info"] and r["frac"] <= tol and r["dmax"] <= max(1, r["info_gamma"]),
-                 f"{r['mode']:6} despeckle {r['despeckle']}{' gamma ' + str(r['info_gamma']) + ('' if r['gamma'] is not None else ' (default)')}: "
+            c.ok(r["shape"] and r["info"] and r["frac"] <= tol and r["dmax"] <= math.ceil(max(1, r["gamma"])),
+                 f"{r['mode']:6} {r['opts']}: "
                  f"{r['frac']:.2e} of samples differ, max delta {r['dmax']}")
         await page.close()
 
@@ -152,7 +189,7 @@ async def main():
              and await page.get_attribute("[data-mode=binary]", "aria-pressed") == "true",
              "sliders and mode buttons tell assistive tech their state")
 
-        await page.click("#btnExample")
+        await page.click("[data-example='01_letter']")
         badge = await badge_with(page, " ms")
         c.ok("(auto)" in badge and "gpu" in badge, f"example processed: {badge}")
         c.ok("otsu" not in await page.inner_text("#infoBadge"), "badge shows the summary only")
@@ -169,12 +206,12 @@ async def main():
         c.ok("otsu" in await page.inner_text("#infoBadge"), "the ? button shows the run's parameters")
         await page.click("#btnHints")
         await page.click("#swSpecks")
-        badge = await badge_with(page, "removed")
+        badge = await badge_with(page, "specks <")
         c.ok(await page.inner_text("#valSpecks") == "On", "Specks switch turns the despeckle on")
 
         await page.click("#btnReset")
         await page.wait_for_function(
-            "!document.getElementById('infoBadge').textContent.includes('removed')", timeout=120000)
+            "!document.getElementById('infoBadge').textContent.includes('specks <')", timeout=120000)
         c.ok(not await page.is_checked("#swSpecks"), "Reset restores the defaults")
 
         prefs = await page.evaluate("localStorage.getItem('zigzag.prefs')")
@@ -187,16 +224,52 @@ async def main():
         cpu_errors = []
         cpu_page.on("pageerror", lambda e: cpu_errors.append(str(e)))
         await cpu_page.goto(url + "index.html")
-        await cpu_page.click("#btnExample")
+        await cpu_page.click("[data-example='01_letter']")
         badge = await badge_with(cpu_page, " ms")
         c.ok("(auto)" in badge and "cpu" in badge, f"example processed: {badge}")
         c.ok(await cpu_page.evaluate(SAME_AS_PORT), "worker result = ZigZag.process, pixel for pixel")
 
+        await cpu_page.evaluate(SET_WEIGHT, 2)
+        await badge_with(cpu_page, "w 70")
+        c.ok(await cpu_page.evaluate(SAME_AS_PORT, 70), "same with another Background, helpers included")
+
+        # Save writes what the settings and the image on screen ask for, even mid-run
+        w, h = await shape(cpu_page)
+        await cpu_page.click("[data-mode=gray]")
+        c.ok(await saved(cpu_page) == ("01_letter (example)_ZZ.png", (w, h)), "Save right after Gray saves the gray output")
+        await cpu_page.click("#btnRotate")
+        c.ok((await saved(cpu_page))[1] == (h, w), "Save right after Rotate saves the page turned")
+        await cpu_page.click("[data-mode=binary]")
+        await cpu_page.evaluate(SET_WEIGHT, 5)
+        async with cpu_page.expect_download() as d:
+            await cpu_page.evaluate("document.getElementById('btnSave').click()")
+        png = open(await (await d.value).path(), "rb").read()
+        c.ok(await cpu_page.evaluate(PNG_IS_RESULT, base64.b64encode(png).decode())
+             and await cpu_page.evaluate(SAME_AS_PORT, 100), "Save right after a slider saves its result")
+        await cpu_page.click("#btnRotate")
+        await cpu_page.click("#btnRotate")
+        await cpu_page.click("#btnRotate")
+        await cpu_page.wait_for_function("w => document.getElementById('canvasOriginal').width === w", arg=w)
+        await cpu_page.wait_for_timeout(300)
+        await cpu_page.wait_for_function("!document.getElementById('btnSave').disabled")
+        c.ok(await shape(cpu_page) == (w, h), "three quick rotations all count")
+        await cpu_page.set_input_files("#fileGallery", {"name": "broken.jpg", "mimeType": "image/jpeg", "buffer": b"nope"})
+        await badge_with(cpu_page, "Could not open")
+        c.ok((await saved(cpu_page))[0] == "01_letter (example)_ZZ.png", "a file that does not open leaves the name alone")
+        await cpu_page.focus("#btnTune")
+        await cpu_page.keyboard.press("Space")
+        c.ok(await cpu_page.get_attribute("#btnTune", "aria-expanded") == "true", "Space presses the focused button")
+        await cpu_page.keyboard.press("Escape")
+        await cpu_page.go_back()
+        c.ok(await cpu_page.is_visible("#landing") and cpu_page.url == url + "index.html", "Back closes the image, not the app")
+        await cpu_page.click("[data-example='02_timetable']")
+        await badge_with(cpu_page, " ms")
+
         await cpu_page.click("#btnNew")     # New, then a new image, while a run is in flight
-        await cpu_page.click("#btnExample")
+        await cpu_page.click("[data-example='01_letter']")
         await cpu_page.wait_for_function("!document.getElementById('spinner').classList.contains('hidden')")
         await cpu_page.click("#btnNew")
-        await cpu_page.click("#btnExample")
+        await cpu_page.click("[data-example='01_letter']")
         badge = await badge_with(cpu_page, " ms")
         c.ok("cpu" in badge, "New during a run: the next image still processes")
         c.ok(not cpu_errors, "no page errors" + (f": {cpu_errors}" if cpu_errors else ""))

@@ -25,10 +25,12 @@ ports identical, the pitfalls already paid for, and the release procedure.
 | `js/zigzag-gpu.js` | WebGPU accelerator (WGSL, float32); imports those from `zigzag.js` |
 | `js/zigzag-worker.js` | Runs `zigzag.js` off the main thread; splits large images into row bands, one helper worker per core |
 | `index.html`, `sw.js`, `manifest.json` | The web app (PWA); `sw.js` must stay at the root |
-| `tools/parity.py` | Gate 1: the three ports agree pixel for pixel |
+| `tools/parity.py` | Gate 1: the three ports agree pixel for pixel, and with the committed examples |
 | `tools/app_check.py` | Gate 2: GPU vs CPU, the app's controls, offline reload (headless Chromium) |
+| `tools/speed.py`, `tools/visuals.py` | The README's speed figures; everything made from the examples (outputs, thumbnails, README picture) |
+| `pyproject.toml`, `package.json` | `pip install` / `npm install` from the repository; `package.json` also makes `js/` load on Node 18 |
 | `examples/` | Six photos and their outputs at the current defaults |
-| `CHANGELOG.md`, `CITATION.cff` | Version history; citation metadata |
+| `CHANGELOG.md`, `CITATION.cff`, `CONTRIBUTING.md` | Version history; citation metadata; how to contribute |
 
 ## Rules never to break
 
@@ -36,9 +38,9 @@ ports identical, the pitfalls already paid for, and the release procedure.
   three; a change to one port is a change to the three, in the same commit.
 - **Pushing to `main` publishes the web app** (GitHub Pages, no gate in between).
   Run both gates before pushing a change that reaches the browser.
-- **A default output change is a minor version**: bump the version in the three ports
-  and `CITATION.cff`, write the CHANGELOG entry with the options that reproduce the
-  previous output, regenerate `examples/*_ZZ.png`.
+- **A default output change is a minor version**: bump the version in the three ports,
+  `package.json` and `CITATION.cff`, write the CHANGELOG entry with the options that
+  reproduce the previous output, run `tools/visuals.py`.
 - **Every release that touches the app bumps `CACHE` in `sw.js`**, or installed copies
   keep the old version.
 - **No incubator or preview code** in any port (the Java port stays on Java 11+, no flag).

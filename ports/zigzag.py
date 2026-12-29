@@ -18,7 +18,8 @@ or OpenCV (CPU). Box sums are exact integers (int32 on OpenCV, a float64
 integral image on CuPy), so outputs are identical across backends and across
 the Java/JS ports.
 
-Copyright (c) Jean-Luc Bloechle - AGPL v3
+Copyright (c) Jean-Luc Bloechle
+SPDX-License-Identifier: AGPL-3.0-only
 
 CLI:
   python zigzag.py photo.jpg                     # binary, automatic size
@@ -34,6 +35,7 @@ import math
 import os
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import cv2
 import numpy as np
@@ -45,7 +47,7 @@ except Exception:
     cp = None
     HAS_GPU = False
 
-__version__ = '1.6.0'
+__version__ = '1.7.0'
 OTSU_CAP = 250
 MODES = ('binary', 'gray', 'color')
 MAX_SIZE = 2048     # keeps 255 * (size + 1)² inside the int32 box sums of the other ports
@@ -59,8 +61,8 @@ def auto_size(w, h):
 
 
 def auto_despeckle(size):
-    """Automatic despeckle area: ink specks smaller than round(size² / 225)
-    pixels are removed (an area, so it scales as the square of the window:
+    """Automatic despeckle area: faint, isolated ink specks smaller than
+    round(size² / 225) pixels are removed (an area, so it scales as the square of the window:
     2 px at size 20, 4 at 30, 26 at 77). Integer arithmetic, identical in
     every port."""
     return (2 * size * size + 225) // 450
@@ -107,12 +109,14 @@ def window_counts(w, h, r, xp=np):
 
 
 def otsu(hist):
-    """Standard Otsu, first-maximum tie-break, capped at OTSU_CAP."""
+    """Standard Otsu, first maximum, capped at OTSU_CAP. Empty levels after the
+    maximum give the same variance: the threshold is the middle of that gap, so a
+    clean two-level page (pure black on pure white) is cut between its levels."""
     total = int(hist.sum())
     if total == 0:
         return 127
     s = float(np.dot(np.arange(256), hist))
-    sum_b, w_b, max_var, thr = 0.0, 0, -1.0, 127
+    sum_b, w_b, max_var, thr, end = 0.0, 0, -1.0, 127, 127
     for t in range(256):
         w_b += int(hist[t])
         if w_b == 0:
@@ -125,8 +129,10 @@ def otsu(hist):
         m_f = (s - sum_b) / w_f
         v = w_b * w_f * (m_b - m_f) * (m_b - m_f)
         if v > max_var:
-            max_var, thr = v, t
-    return min(OTSU_CAP, thr)
+            max_var, thr, end = v, t, t
+        elif hist[t] == 0 and end == t - 1:
+            end = t
+    return min(OTSU_CAP, (thr + end) // 2)
 
 
 def _neighbor(a, axis, step, xp=np):
@@ -137,9 +143,9 @@ def _neighbor(a, axis, step, xp=np):
     return xp.concatenate([a[:, :1], a[:, :-1]] if step < 0 else [a[:, 1:], a[:, -1:]], axis=1)
 
 
-def upsample_near_ink(fg, thr, xp=np):
-    """Center-aligned 2x bilinear upsampling of fg, computed only where it can
-    fall below thr. Returns (ys, xs, tl, tr, bl, br): output pixel
+def upsample_near_ink(fg, thr, y0, y1, xp=np):
+    """Center-aligned 2x bilinear upsampling of rows y0..y1-1 of fg, computed only
+    where it can fall below thr. Returns (ys, xs, tl, tr, bl, br): output pixel
     (2y+i, 2x+j) of source pixel (ys[k], xs[k]) is tl/tr/bl/br[k] for
     (i, j) = (0,0)/(0,1)/(1,0)/(1,1); every other 2x sample is >= thr.
 
@@ -151,10 +157,12 @@ def upsample_near_ink(fg, thr, xp=np):
     a*(1-f) + b*f, vertical pass first, as in the Java and JS ports.
     """
     h, w = fg.shape
-    ink = fg < thr
-    rows = ink | _neighbor(ink, 0, -1, xp) | _neighbor(ink, 0, 1, xp)
-    near = rows | _neighbor(rows, 1, -1, xp) | _neighbor(rows, 1, 1, xp)
-    ys, xs = xp.nonzero(near)
+    top = max(0, y0 - 1)                              # one more row on each side, where there is one
+    near = fg[top:y1 + 1] < thr
+    for axis in (0, 1):
+        near = near | _neighbor(near, axis, -1, xp) | _neighbor(near, axis, 1, xp)
+    ys, xs = xp.nonzero(near[y0 - top:y1 - top])
+    ys = ys + y0
     ym, yp = xp.maximum(ys - 1, 0), xp.minimum(ys + 1, h - 1)
     xm, xq = xp.maximum(xs - 1, 0), xp.minimum(xs + 1, w - 1)
 
@@ -167,16 +175,29 @@ def upsample_near_ink(fg, thr, xp=np):
             bm * 0.25 + b0 * 0.75, b0 * 0.75 + bp * 0.25)
 
 
-def despeckle_mask(ink, min_area):
-    """Pixels of 8-connected ink components smaller than min_area (bool array).
-    ink: HxW bool, host (NumPy) array — labelled by OpenCV even for the GPU backend."""
+def despeckle_mask(fg, thr, min_area, auto_window=None):
+    """Pixels of the ink specks to remove (bool array): 8-connected components of
+    fg < thr smaller than min_area. The automatic rule, given the window size,
+    spares those that look printed: dark ones (a pixel under FAINT * thr — sensor
+    grain stays close to the threshold), then those within size // 6 of a kept
+    component (the dot of an i, a comma, an accent).
+    fg: a host (NumPy) array — labelled by OpenCV even for the GPU backend."""
+    ink = fg < thr
     _, labels, stats, _ = cv2.connectedComponentsWithStats(ink.astype(np.uint8), connectivity=8)
-    small = stats[:, cv2.CC_STAT_AREA] < min_area
-    small[0] = False                                  # label 0 is the paper
-    return small[labels]
+    specks = stats[:, cv2.CC_STAT_AREA] < min_area
+    specks[0] = False                                 # label 0 is the paper
+    if auto_window:
+        specks[labels[fg < FAINT * thr]] = False
+        kept = ink & ~specks[labels]
+        near = box_sum_cv(kept.astype(np.uint8), auto_window // 6) > 0
+        specks[labels[near & ink]] = False
+    return specks[labels]
 
 
 # ── core pipeline (Algorithm 1 of the paper) ─────────────────────────────────
+
+FAINT = 0.7        # the automatic despeckle keeps a speck with a pixel under FAINT * threshold
+STRIP = 64         # rows per task on the CPU: small enough for NumPy's temporaries to stay in cache
 
 GRAY_GAMMA = 1.5   # the gray output's default gamma: its ink a shade deeper; color and binary keep 1
 
@@ -196,7 +217,7 @@ def process(rgb, mode='binary', size=None, weight=90, upsample=True, backend=Non
     size: window in px, or None / 'auto' (default) for auto_size(width, height)
     threshold_offset: manual shift of the auto Otsu threshold (0 = auto)
     despeckle: smallest ink component kept, in source pixels; 0 (default) keeps
-      everything, None / 'auto' for auto_despeckle(size)
+      everything, None / 'auto' removes only faint, isolated ones, under auto_despeckle(size)
     gamma: None (default: GRAY_GAMMA in gray, 1 in color); above 1 the ink darker (gamma_curve)
     binary → HxW (2x if upsample) · gray → HxW · color → HxWx3
     backend: None (auto) | 'gpu' (CuPy) | 'cpu' (OpenCV)
@@ -205,6 +226,8 @@ def process(rgb, mode='binary', size=None, weight=90, upsample=True, backend=Non
         raise ValueError(f"invalid mode: {mode!r} (expected binary, gray or color)")
     if getattr(rgb, 'ndim', 0) != 3 or rgb.shape[2] != 3:
         raise ValueError(f"expected an HxWx3 RGB array, got shape {getattr(rgb, 'shape', None)}")
+    if rgb.dtype != np.uint8:
+        raise ValueError(f"expected uint8 samples, got {rgb.dtype}")
     if rgb.shape[0] == 0 or rgb.shape[1] == 0:
         raise ValueError(f"empty image: {rgb.shape[1]}x{rgb.shape[0]}")
     auto = size is None or size == 'auto'
@@ -218,7 +241,8 @@ def process(rgb, mode='binary', size=None, weight=90, upsample=True, backend=Non
         raise ValueError(f"invalid threshold offset: {threshold_offset!r} (expected an integer)")
     threshold_offset = int(threshold_offset)
     size = int(size)
-    if despeckle is None or despeckle == 'auto':
+    auto_specks = despeckle is None or despeckle == 'auto'
+    if auto_specks:
         despeckle = auto_despeckle(size)
     if int(despeckle) != despeckle or despeckle < 0:
         raise ValueError(f"invalid despeckle: {despeckle!r} (expected an integer >= 0)")
@@ -235,76 +259,100 @@ def process(rgb, mode='binary', size=None, weight=90, upsample=True, backend=Non
     xp = cp if gpu else np
     box = (lambda s, r: box_sum_integral(s, r, xp)) if gpu else box_sum_cv
 
+    # Pixel-wise steps run strip by strip on every core (NumPy releases the GIL);
+    # each strip writes its own rows, so the result does not depend on the order.
+    # The GPU takes the image whole.
     h, w = rgb.shape[:2]
     rgb = cp.asarray(rgb) if gpu else rgb
-    gray = to_gray(rgb, xp)
+    strip = h if gpu else STRIP
+    strips = [slice(y, min(h, y + strip)) for y in range(0, h, strip)]
+    with ThreadPoolExecutor(os.cpu_count()) as pool:
+        def each(fn, items=strips):
+            return list((map if gpu else pool.map)(fn, items))
 
-    r = size // 2
-    wf = weight / 100.0
+        r = size // 2
+        wf = weight / 100.0
+        gray = xp.empty((h, w), dtype=xp.uint8)      # bytes in, exact integer box sums out
 
-    gray8 = gray.astype(xp.uint8)         # the box sums take bytes, return integers
+        def luma(s):
+            gray[s] = to_gray(rgb[s], xp)
+        each(luma)
 
-    # Pass A — background classification against the weighted local mean
-    sum_all = box(gray8, r)
-    cnt_all = window_counts(w, h, r, xp)
-    mask = gray >= wf * sum_all / cnt_all
-    del sum_all, cnt_all          # released before Pass B allocates its own sums
+        # Pass A — background classification against the weighted local mean
+        sum_all, cnt_all = box(gray, r), window_counts(w, h, r, xp)
+        mask, masked = xp.empty_like(gray), xp.empty_like(gray)    # 0/1, and gray where 1
 
-    # Pass B — normalization against the local mean of background-only pixels
-    cnt_bg = box(mask.astype(xp.uint8), r)
+        def pass_a(s):
+            mask[s] = gray[s] >= wf * sum_all[s] / cnt_all[s]
+            masked[s] = gray[s] * mask[s]
+        each(pass_a)
+        del sum_all, cnt_all         # released before Pass B allocates its own sums
 
-    # fg = 255 if v >= mean_bg else v*256/mean_bg; all-foreground windows → 255
-    mean_bg = box(gray8 * mask, r) / xp.maximum(cnt_bg, 1.0)
-    fg = xp.where((gray >= mean_bg) | (cnt_bg < 0.5), 255.0,
-                  xp.minimum(255.0, gray * 256.0 / xp.maximum(1.0, mean_bg)))
-    del mean_bg
+        # Pass B — normalization against the local mean of background-only pixels:
+        # fg = 255 if v >= mean_bg else v*256/mean_bg; all-foreground windows → 255
+        cnt_bg, sum_bg = each(lambda a: box(a, r), (mask, masked))
+        del mask, masked
+        fg = xp.empty((h, w), dtype=xp.float64)
+        mh, mw = h * 10 // 100, w * 10 // 100        # the histogram leaves a 10% margin out
 
-    def host(a):
-        return cp.asnumpy(a) if gpu else a
+        def pass_b(s):
+            v, mean_bg = gray[s], sum_bg[s] / xp.maximum(cnt_bg[s], 1.0)
+            fg[s] = xp.where((v >= mean_bg) | (cnt_bg[s] < 0.5), 255.0,
+                             xp.minimum(255.0, v * 256.0 / xp.maximum(1.0, mean_bg)))
+            region = fg[max(s.start, mh):min(s.stop, h - mh), mw:w - mw]
+            return xp.bincount(region.astype(xp.uint8).ravel(), minlength=256)
+        hist = sum(each(pass_b))
+        del cnt_bg, sum_bg
 
-    # Otsu threshold on the foreground histogram (10% margin crop)
-    mh, mw = h * 10 // 100, w * 10 // 100
-    region = fg[mh:h - mh, mw:w - mw]
-    hist = xp.bincount(xp.clip(region, 0, 255).astype(xp.uint8).ravel(), minlength=256)
-    otsu_thr = otsu(cp.asnumpy(hist) if gpu else hist)
-    thr = min(255, max(0, otsu_thr + threshold_offset))
-    info = {'size': size, 'auto_size': auto, 'weight': weight, 'otsu': otsu_thr,
-            'threshold': thr, 'despeckle': despeckle, 'gamma': gamma, 'backend': backend}
+        def host(a):
+            return cp.asnumpy(a) if gpu else a
 
-    # Despeckle: ink components smaller than the area become paper. Done on the
-    # 1x foreground, before any output: a removed speck's neighbours are all
-    # paper, so every 2x sample around it is paper too, in every mode.
-    if despeckle > 1:
-        specks = despeckle_mask(host(fg < thr), despeckle)
-        fg[xp.asarray(specks) if gpu else specks] = 255.0
+        otsu_thr = otsu(host(hist))
+        thr = min(255, max(0, otsu_thr + threshold_offset))
+        info = {'size': size, 'auto_size': auto, 'weight': weight, 'otsu': otsu_thr,
+                'threshold': thr, 'despeckle': despeckle, 'gamma': gamma, 'backend': backend}
 
-    if mode in ('gray', 'color'):
-        # antialiased background cleanup: threshold the 2x-upsampled foreground,
-        # then average each 2x2 block back to 1x (coverage in {0, .25, .5, .75, 1})
-        # and blend toward white — free antialiasing at the cutoff, sharp text
-        ys, xs, tl, tr, bl, br = upsample_near_ink(fg, thr, xp)
-        cov = xp.ones((h, w), dtype=xp.float64)
-        cov[ys, xs] = ((tl >= thr).astype(xp.float64) + (tr >= thr) + (bl >= thr) + (br >= thr)) * 0.25
-        del ys, xs, tl, tr, bl, br
+        # Despeckle: ink components smaller than the area become paper. Done on the
+        # 1x foreground, before any output: a removed speck's neighbours are all
+        # paper, so every 2x sample around it is paper too, in every mode.
+        if despeckle > 1:
+            specks = despeckle_mask(host(fg), thr, despeckle, size if auto_specks else None)
+            fg[xp.asarray(specks) if gpu else specks] = 255.0
 
-        if mode == 'gray':
-            out = cov * 255.0 + (1.0 - cov) * fg
-        else:
-            # luminance-guided: normalize once on luma, re-apply the original colors
-            ratio = fg / xp.maximum(1.0, gray)
-            tc = xp.minimum(255.0, rgb.astype(xp.float64) * ratio[..., None])
-            out = cov[..., None] * 255.0 + (1.0 - cov[..., None]) * tc
-        out = host(xp.clip(out, 0, 255).astype(xp.uint8))
-        return (out if gamma == 1 else gamma_curve(gamma)[out]), info
+        if mode == 'binary':
+            # threshold, 2x upsample by default for detail preservation
+            k = 2 if upsample else 1
+            out = xp.full((k * h, k * w), 255, dtype=xp.uint8)
 
-    # binary — threshold, 2x upsample by default for detail preservation
-    if not upsample:
-        return host(xp.where(fg >= thr, 255, 0).astype(xp.uint8)), info
-    ys, xs, *phases = upsample_near_ink(fg, thr, xp)
-    out = xp.full((2 * h, 2 * w), 255, dtype=xp.uint8)
-    for (i, j), phase in zip(((0, 0), (0, 1), (1, 0), (1, 1)), phases):
-        out[2 * ys + i, 2 * xs + j] = xp.where(phase >= thr, 255, 0)
-    return host(out), info
+            def binary(s):
+                if not upsample:
+                    out[s][fg[s] < thr] = 0
+                    return
+                ys, xs, *phases = upsample_near_ink(fg, thr, s.start, s.stop, xp)
+                for (i, j), phase in zip(((0, 0), (0, 1), (1, 0), (1, 1)), phases):
+                    out[2 * ys + i, 2 * xs + j] = xp.where(phase >= thr, 255, 0)
+            each(binary)
+            return host(out), info
+
+        # gray and color: antialiased background cleanup — threshold the 2x-upsampled
+        # foreground, average each 2x2 block back to 1x (coverage in {0, .25, .5, .75, 1})
+        # and blend toward white: free antialiasing at the cutoff, sharp text
+        out = xp.empty((h, w) if mode == 'gray' else (h, w, 3), dtype=xp.uint8)
+
+        def blend(s):
+            ys, xs, *phases = upsample_near_ink(fg, thr, s.start, s.stop, xp)
+            cov = xp.ones(fg[s].shape, dtype=xp.float64)
+            cov[ys - s.start, xs] = sum((p >= thr).astype(xp.float64) for p in phases) * 0.25
+            level = fg[s]
+            if mode == 'color':
+                # luminance-guided: normalize once on luma, re-apply the original colors
+                ratio = level / xp.maximum(1.0, gray[s])
+                level = xp.minimum(255.0, rgb[s] * ratio[..., None])
+                cov = cov[..., None]
+            out[s] = xp.clip(cov * 255.0 + (1.0 - cov) * level, 0, 255)
+        each(blend)
+    out = host(out)
+    return (out if gamma == 1 else gamma_curve(gamma)[out]), info
 
 
 # ── CLI ──────────────────────────────────────────────────────────────────────
@@ -326,9 +374,43 @@ def _int_arg(minimum, maximum=None, auto=False):
     return parse
 
 
+def read_rgb(path):
+    """The image in a file as HxWx3 uint8 RGB, upright (EXIF orientation applied);
+    None when it cannot be read. A transparent image is laid on white paper, as the
+    web app does. Through bytes: on Windows cv2.imread and imwrite fail on a path
+    with accents."""
+    try:
+        data = np.fromfile(path, np.uint8)
+        bgr = cv2.imdecode(data, cv2.IMREAD_COLOR)
+        if bgr is None:
+            bgr = cv2.imread(path, cv2.IMREAD_COLOR)     # a truncated JPEG: what there is of it
+    except (OSError, cv2.error):
+        return None
+    if bgr is None:
+        return None
+    if data[:2].tobytes() != b"\xff\xd8":                # not a JPEG: there may be an alpha channel
+        raw = cv2.imdecode(data, cv2.IMREAD_UNCHANGED)
+        if raw is not None and raw.ndim == 3 and raw.shape[2] == 4:
+            raw = (raw >> (8 if raw.dtype == np.uint16 else 0)).astype(np.int32)
+            alpha = raw[..., 3:]
+            bgr = ((raw[..., :3] * alpha + 255 * (255 - alpha) + 127) // 255).astype(np.uint8)
+    return cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+
+
+def write_png(path, img):
+    """Write a gray or RGB image as PNG; False when it cannot be written."""
+    ok, png = cv2.imencode(".png", img if img.ndim == 2 else cv2.cvtColor(img, cv2.COLOR_RGB2BGR))
+    try:
+        with open(path, "wb") as f:
+            f.write(png)
+    except OSError:
+        return False
+    return ok
+
+
 def main():
     parser = argparse.ArgumentParser(
-        description="ZigZag — adaptive document image binarization (ACM DocEng 2024).")
+        description="ZigZag - adaptive document image binarization (ACM DocEng 2024).")
     parser.add_argument("images", nargs="+", help="input image file(s)")
     parser.add_argument("-m", "--mode", choices=MODES,
                         default="binary", help="output mode (default: binary)")
@@ -341,7 +423,7 @@ def main():
                         help="manual shift of the auto Otsu threshold (default: 0 = auto)")
     parser.add_argument("-d", "--despeckle", type=_int_arg(0, auto=True), default=0,
                         help="remove ink specks smaller than N source pixels, or auto "
-                             "(from the window size); default: 0, keep them all")
+                             "(faint, isolated ones only: text dots are kept); default: 0, keep them all")
     parser.add_argument("-g", "--gamma", type=float, default=None,
                         help="gray and color: the output's gamma, above 1 the ink darker "
                              f"(default: {GRAY_GAMMA} in gray, 1 in color)")
@@ -371,8 +453,8 @@ def main():
         if ("*" in a or "?" in a) and not os.path.exists(a):
             wc = min(a.index(c) for c in "*?" if c in a)
             slash = max(a.rfind("/", 0, wc), a.rfind("\\", 0, wc))
-            base = a[:slash] if slash >= 0 else "."
-            for p in sorted(glob.glob(a, recursive=True)):
+            base = a[:slash + 1] or "."
+            for p in sorted(glob.glob(a.replace("[", "[[]"), recursive=True)):
                 items.append((p, os.path.relpath(p, base)))
         else:
             items.append((a, os.path.basename(a)))
@@ -385,9 +467,11 @@ def main():
     if args.output and (len(items) > 1 or os.path.isdir(args.output)
                         or args.output.endswith(("/", os.sep))):
         out_dir = args.output
+        if os.path.isfile(out_dir):
+            parser.error(f"{out_dir} is a file, and several inputs need a directory")
         os.makedirs(out_dir, exist_ok=True)
 
-    rows = []
+    rows, written = [], set()
     totals, count, failed = {"load": 0.0, "proc": 0.0, "save": 0.0}, 0, 0
     for path, rel in items:
         if not os.path.exists(path):
@@ -395,12 +479,11 @@ def main():
             failed += 1
             continue
         t0 = time.perf_counter()
-        bgr = cv2.imread(path, cv2.IMREAD_COLOR)
-        if bgr is None:
+        rgb = read_rgb(path)
+        if rgb is None:
             print(f"Cannot read image: {path}", file=sys.stderr)
             failed += 1
             continue
-        rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
         t_load = (time.perf_counter() - t0) * 1000
 
         t0 = time.perf_counter()
@@ -416,12 +499,14 @@ def main():
             os.makedirs(os.path.dirname(dst) or ".", exist_ok=True)
         else:
             dst = args.output or os.path.splitext(path)[0] + "_ZZ.png"
+        key = os.path.normcase(os.path.realpath(dst))
+        if key in written:
+            print(f"Not written, another input gave the same output: {path} -> {dst}", file=sys.stderr)
+            failed += 1
+            continue
+        written.add(key)
         t0 = time.perf_counter()
-        try:            # OpenCV 4 returns False, OpenCV 5 raises
-            written = cv2.imwrite(dst, out if out.ndim == 2 else cv2.cvtColor(out, cv2.COLOR_RGB2BGR))
-        except cv2.error:
-            written = False
-        if not written:
+        if not write_png(dst, out):
             print(f"Cannot write image: {dst}", file=sys.stderr)
             failed += 1
             continue
@@ -433,31 +518,36 @@ def main():
         count += 1
         oh, ow = out.shape[:2]
         rows.append([path, dst, args.mode, info['size'], info['weight'],
-                     info['otsu'], info['threshold'], info['despeckle'], info['backend'],
+                     info['otsu'], info['threshold'], info['despeckle'], info['gamma'], info['backend'],
                      rgb.shape[1], rgb.shape[0], ow, oh,
                      round(t_load, 1), round(t_proc, 1), round(t_save, 1)])
-        otsu_s = (f"thr={info['threshold']} (otsu={info['otsu']}) · "
-                  if info['threshold'] != info['otsu'] else f"otsu={info['otsu']} · ")
-        timing = (f"load {t_load:.0f} · proc {t_proc:.0f} · save {t_save:.0f} ms"
+        otsu_s = (f"thr={info['threshold']} (otsu={info['otsu']}) | "
+                  if info['threshold'] != info['otsu'] else f"otsu={info['otsu']} | ")
+        timing = (f"load {t_load:.0f} | proc {t_proc:.0f} | save {t_save:.0f} ms"
                   if args.time else f"{t_proc:.0f} ms")
         size_s = f"{info['size']} (auto)" if info['auto_size'] else str(info['size'])
         print(f"{path} -> {dst}  [size={size_s} weight={info['weight']} "
-              f"despeckle={info['despeckle']}{'' if info['gamma'] == 1 else ' gamma=' + str(info['gamma'])} · {otsu_s}{info['backend']} · {timing}]")
+              f"despeckle={info['despeckle']}{'' if info['gamma'] == 1 else ' gamma=' + str(info['gamma'])} | {otsu_s}{info['backend']} | {timing}]")
 
     if args.csv and rows:
-        with open(args.csv, "w", newline="") as f:
+        try:
+            f = open(args.csv, "w", newline="", encoding="utf-8")
+        except OSError:
+            print(f"Cannot write metrics: {args.csv}", file=sys.stderr)
+            return 1
+        with f:
             w = csv.writer(f, lineterminator="\n")
             w.writerow(["input", "output", "mode", "size", "weight", "otsu", "threshold",
-                        "despeckle", "backend",
+                        "despeckle", "gamma", "backend",
                         "in_width", "in_height", "out_width", "out_height",
                         "load_ms", "proc_ms", "save_ms"])
             w.writerows(rows)
         print(f"metrics -> {args.csv}")
 
     if args.time and count > 1:
-        print(f"— {count} images · load {totals['load'] / 1000:.2f} s "
-              f"· proc {totals['proc'] / 1000:.2f} s ({totals['proc'] / count:.0f} ms/image) "
-              f"· save {totals['save'] / 1000:.2f} s")
+        print(f"-- {count} images | load {totals['load'] / 1000:.2f} s "
+              f"| proc {totals['proc'] / 1000:.2f} s ({totals['proc'] / count:.0f} ms/image) "
+              f"| save {totals['save'] / 1000:.2f} s")
     return 1 if failed else 0
 
 

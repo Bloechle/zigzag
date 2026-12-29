@@ -17,20 +17,24 @@
  *
  *     java ZigZag.java photo.jpg --mode=binary
  *
- * Copyright (c) Jean-Luc Bloechle - AGPL v3
+ * Copyright (c) Jean-Luc Bloechle
+ * SPDX-License-Identifier: AGPL-3.0-only
  */
 
 
 import javax.imageio.ImageIO;
+import java.awt.color.ColorSpace;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.Locale;
 import java.util.stream.IntStream;
 
 public class ZigZag {
 
-    public static final String VERSION = "1.6.0";
+    public static final String VERSION = "1.7.0";
     public static final int OTSU_CAP = 250;
     /** Options.size / Options.despeckle value that selects the automatic rule. */
     public static final int AUTO = -1;
@@ -39,6 +43,9 @@ public class ZigZag {
     public static final int MAX_SIZE = 2048;
     /** The gray output's default gamma: its ink a shade deeper; color and binary keep 1. */
     public static final double GRAY_GAMMA = 1.5;
+
+    /** The automatic despeckle keeps a speck with a pixel under FAINT * threshold. */
+    static final double FAINT = 0.7;
 
     static final java.util.List<String> MODES = java.util.List.of("binary", "gray", "color");
 
@@ -49,7 +56,7 @@ public class ZigZag {
         public int weight = 90;
         public boolean upsample = true;
         public int thresholdOffset = 0;    // manual shift of the auto Otsu threshold
-        public int despeckle = 0;          // smallest ink component kept (px), 0 = keep all, or AUTO
+        public int despeckle = 0;          // smallest ink component kept (px), 0 = keep all, or AUTO (removes faint, isolated ones only)
         public double gamma = Double.NaN;  // gray and color: the output's gamma (gammaCurve); NaN: GRAY_GAMMA in gray, 1 in color
     }
 
@@ -68,8 +75,8 @@ public class ZigZag {
         return (int) Math.min(250, Math.max(20, Math.floor(diag / 45 + 0.5)));
     }
 
-    /** Automatic despeckle area: ink specks smaller than round(size^2 / 225)
-     *  pixels are removed (an area, so it scales as the square of the window:
+    /** Automatic despeckle area: faint, isolated ink specks smaller than
+     *  round(size^2 / 225) pixels are removed (an area, so it scales as the square of the window:
      *  2 px at size 20, 4 at 30, 26 at 77). Integer arithmetic, identical in
      *  every port. */
     public static int autoDespeckle(int size) {
@@ -79,6 +86,63 @@ public class ZigZag {
     public static class Result {
         public BufferedImage image;
         public Info info;
+    }
+
+    // -- reading --------------------------------------------------------------
+
+    /** The image in a file, upright: ImageIO ignores the EXIF orientation that
+     *  phones write, which OpenCV and browsers apply. Null when the format is
+     *  unknown or the pixels are neither RGB nor gray (a CMYK JPEG). */
+    public static BufferedImage read(File file) throws IOException {
+        byte[] bytes = java.nio.file.Files.readAllBytes(file.toPath());
+        BufferedImage img = ImageIO.read(new java.io.ByteArrayInputStream(bytes));
+        if (img == null) return null;
+        int space = img.getColorModel().getColorSpace().getType();
+        if (space != ColorSpace.TYPE_RGB && space != ColorSpace.TYPE_GRAY) return null;
+        return upright(img, exifOrientation(bytes));
+    }
+
+    /** The orientation tag (1..8) in a JPEG's EXIF segment, 1 when there is none. */
+    static int exifOrientation(byte[] jpeg) {
+        ByteBuffer b = ByteBuffer.wrap(jpeg);
+        try {
+            if (b.getShort(0) != (short) 0xFFD8) return 1;
+            for (int p = 2; jpeg[p] == (byte) 0xFF && jpeg[p + 1] != (byte) 0xDA; p += 2 + (b.getShort(p + 2) & 0xFFFF)) {
+                if (jpeg[p + 1] != (byte) 0xE1 || b.getInt(p + 4) != 0x45786966) continue;    // APP1 "Exif"
+                int tiff = p + 10;
+                b.order(b.getShort(tiff) == 0x4949 ? ByteOrder.LITTLE_ENDIAN : ByteOrder.BIG_ENDIAN);
+                int ifd = tiff + b.getInt(tiff + 4);
+                for (int e = ifd + 2, end = e + 12 * b.getShort(ifd); e < end; e += 12) {
+                    if (b.getShort(e) == 0x0112) {
+                        int o = b.getShort(e + 8);
+                        return o >= 1 && o <= 8 ? o : 1;
+                    }
+                }
+                return 1;
+            }
+        } catch (IndexOutOfBoundsException e) { /* a malformed segment: as if there were none */ }
+        return 1;
+    }
+
+    /** img turned as its EXIF orientation asks: 2-4 mirror or half-turn, 5-8
+     *  also swap width and height. */
+    static BufferedImage upright(BufferedImage img, int orientation) {
+        if (orientation == 1) return img;
+        int sw = img.getWidth(), sh = img.getHeight();
+        boolean swap = orientation >= 5;
+        boolean flipX = orientation == 2 || orientation == 3 || orientation == 7 || orientation == 8;
+        boolean flipY = orientation == 3 || orientation == 4 || orientation == 6 || orientation == 7;
+        int w = swap ? sh : sw, h = swap ? sw : sh;
+        int[] src = readRgb(img), dst = new int[w * h];
+        IntStream.range(0, h).parallel().forEach(y -> {
+            for (int x = 0; x < w; x++) {
+                int sx = swap ? y : x, sy = swap ? x : y;
+                dst[y * w + x] = src[(flipY ? sh - 1 - sy : sy) * sw + (flipX ? sw - 1 - sx : sx)];
+            }
+        });
+        BufferedImage out = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+        out.getRaster().setDataElements(0, 0, w, h, dst);
+        return out;
     }
 
     // -- helpers --------------------------------------------------------------
@@ -118,7 +182,8 @@ public class ZigZag {
         if (!(sm instanceof java.awt.image.ComponentSampleModel)) return null;
         java.awt.image.ComponentSampleModel csm = (java.awt.image.ComponentSampleModel) sm;
         if (csm.getPixelStride() != 3 || csm.getScanlineStride() != img.getWidth() * 3) return null;
-        return ((java.awt.image.DataBufferByte) img.getRaster().getDataBuffer()).getData();
+        byte[] data = ((java.awt.image.DataBufferByte) img.getRaster().getDataBuffer()).getData();
+        return data.length == img.getWidth() * img.getHeight() * 3 ? data : null;   // else a sub-image
     }
 
     /** RGB pixels packed as 0xRRGGBB, read as sRGB samples.
@@ -129,7 +194,8 @@ public class ZigZag {
      *  take the stored samples as sRGB, so grayscale scans would binarize
      *  differently in Java. We therefore read the raster directly, and only fall
      *  back to getRGB() for palette images, where the colour model *is* the
-     *  pixel data. */
+     *  pixel data. A transparent image is laid on white paper, as the web app
+     *  does. */
     static int[] readRgb(BufferedImage img) {
         int w = img.getWidth(), h = img.getHeight(), n = w * h;
         byte[] bgr = bgrBytesOrNull(img);
@@ -143,7 +209,7 @@ public class ZigZag {
         }
         if (img.getColorModel() instanceof java.awt.image.IndexColorModel) {
             int[] px = img.getRGB(0, 0, w, h, null, 0, w);
-            IntStream.range(0, n).parallel().forEach(i -> px[i] &= 0xFFFFFF);
+            IntStream.range(0, n).parallel().forEach(i -> px[i] = onWhite(px[i], px[i] >>> 24));
             return px;
         }
         java.awt.image.Raster ras = img.getRaster();
@@ -152,14 +218,26 @@ public class ZigZag {
         int[] s0 = ras.getSamples(0, 0, w, h, 0, (int[]) null);
         int[] s1 = rgbBands ? ras.getSamples(0, 0, w, h, 1, (int[]) null) : s0;
         int[] s2 = rgbBands ? ras.getSamples(0, 0, w, h, 2, (int[]) null) : s0;
+        int[] sa = img.getColorModel().hasAlpha()
+                ? ras.getSamples(0, 0, w, h, ras.getNumBands() - 1, (int[]) null) : null;
         int[] px = new int[n];
         IntStream.range(0, n).parallel().forEach(i -> {
             int r = Math.min(255, s0[i] >> shift);
             int g = Math.min(255, s1[i] >> shift);
             int b = Math.min(255, s2[i] >> shift);
-            px[i] = (r << 16) | (g << 8) | b;
+            px[i] = onWhite((r << 16) | (g << 8) | b, sa == null ? 255 : Math.min(255, sa[i] >> shift));
         });
         return px;
+    }
+
+    /** An RGB pixel of opacity alpha (0-255) over white. */
+    static int onWhite(int rgb, int alpha) {
+        if (alpha == 255) return rgb & 0xFFFFFF;
+        int v = 0;
+        for (int shift = 0; shift <= 16; shift += 8) {
+            v |= (((rgb >> shift) & 0xFF) * alpha + 255 * (255 - alpha) + 127) / 255 << shift;
+        }
+        return v;
     }
 
     /** 2D box sum over [x-r..x+r]^2, zero-padded (truncated window), O(n).
@@ -225,15 +303,15 @@ public class ZigZag {
         int[] hist = new int[256];
         int mw = w * marginPercent / 100, mh = h * marginPercent / 100;
         for (int y = mh; y < h - mh; y++) {
-            for (int x = mw; x < w - mw; x++) {
-                int v = (int) values[y * w + x];                 // truncation
-                hist[Math.min(255, Math.max(0, v))]++;
-            }
+            for (int i = y * w + mw, end = (y + 1) * w - mw; i < end; i++) hist[(int) values[i]]++;   // truncated
         }
         return hist;
     }
 
-    /** Standard Otsu, first-maximum tie-break, capped at OTSU_CAP. */
+    /** Standard Otsu, first maximum, capped at OTSU_CAP. Empty levels after the
+     *  maximum give the same variance: the threshold is the middle of that gap,
+     *  so a clean two-level page (pure black on pure white) is cut between its
+     *  levels. */
     static int otsu(int[] hist) {
         long total = 0;
         double sum = 0;
@@ -241,7 +319,7 @@ public class ZigZag {
         if (total == 0) return 127;
         double sumB = 0, maxVar = -1;
         long wB = 0;
-        int thr = 127;
+        int thr = 127, end = 127;
         for (int t = 0; t < 256; t++) {
             wB += hist[t];
             if (wB == 0) continue;
@@ -251,9 +329,10 @@ public class ZigZag {
             double mB = sumB / wB;
             double mF = (sum - sumB) / wF;
             double v = (double) wB * wF * (mB - mF) * (mB - mF);
-            if (v > maxVar) { maxVar = v; thr = t; }
+            if (v > maxVar) { maxVar = v; thr = end = t; }
+            else if (hist[t] == 0 && end == t - 1) end = t;
         }
-        return Math.min(OTSU_CAP, thr);
+        return Math.min(OTSU_CAP, (thr + end) / 2);
     }
 
     /** Center-aligned 2x bilinear upsampling fused with thresholding. At
@@ -383,7 +462,7 @@ public class ZigZag {
         // Despeckle: ink components smaller than the area become paper. Done on
         // the 1x foreground, before any output: a removed speck's neighbours are
         // all paper, so every 2x sample around it is paper too, in every mode.
-        if (minArea > 1) despeckle(fg, w, h, thr, minArea);
+        if (minArea > 1) despeckle(fg, w, h, thr, minArea, opts.despeckle == AUTO ? size : 0);
 
         if (opts.mode.equals("gray")) {
             // antialiased background cleanup: blend toward white with the 2x2
@@ -448,12 +527,17 @@ public class ZigZag {
     }
 
     /** Turn 8-connected ink components (fg < thr) smaller than minArea into
-     *  paper (255). Union-find over runs: each horizontal run of ink is one
-     *  node, joined to the runs of the row above that touch it (8-connectivity:
+     *  paper (255). The automatic rule, given the window size (else 0), spares
+     *  those that look printed: dark ones (a pixel under FAINT * thr - sensor
+     *  grain stays close to the threshold), then those within size / 6 of a kept
+     *  component (the dot of an i, a comma, an accent).
+     *
+     *  Union-find over runs: each horizontal run of ink is one node, joined to the runs of the row above that touch it (8-connectivity:
      *  overlapping once widened by a pixel); a root holds its component's size
      *  as a negative number. Components are unique, so the result is the same
      *  as any other labelling - a run per node just makes far fewer unions. */
-    static void despeckle(double[] fg, int w, int h, int thr, int minArea) {
+    static void despeckle(double[] fg, int w, int h, int thr, int minArea, int autoWindow) {
+        double dark = autoWindow > 0 ? FAINT * thr : 0;
         int[] parent = new int[w * h];   // at a run's first pixel: parent run, or -size
         int[][] above = { new int[w], new int[w] }, row = { new int[w], new int[w] };
         int na = 0;
@@ -461,9 +545,9 @@ public class ZigZag {
             int base = y * w, nr = 0;
             for (int x = 0, k = 0; x < w;) {
                 if (fg[base + x] >= thr) { x++; continue; }
-                int s = x;
-                while (x < w && fg[base + x] < thr) x++;
-                parent[base + s] = s - x;                   // a run of x - s pixels
+                int s = x, kept = 0;                        // a dark run counts for the whole area
+                for (; x < w && fg[base + x] < thr; x++) if (fg[base + x] < dark) kept = minArea;
+                parent[base + s] = -Math.max(x - s, kept);  // a run of x - s pixels
                 row[0][nr] = s;
                 row[1][nr++] = x;
                 while (k < na && above[1][k] < s) k++;      // ends left of column s - 1
@@ -472,13 +556,34 @@ public class ZigZag {
             int[][] t = above; above = row; row = t;
             na = nr;
         }
+        if (autoWindow > 0) {
+            byte[] kept = new byte[w * h];
+            eachRun(fg, w, h, thr, (from, to) -> {
+                if (-parent[find(parent, from)] >= minArea) java.util.Arrays.fill(kept, from, to, (byte) 1);
+            });
+            int[] near = boxSum(kept, w, h, autoWindow / 6, new int[w * h], new int[w * h]);
+            eachRun(fg, w, h, thr, (from, to) -> {
+                for (int i = from; i < to; i++) {
+                    if (near[i] > 0) { parent[find(parent, from)] = -minArea; break; }
+                }
+            });
+        }
+        eachRun(fg, w, h, thr, (from, to) -> {
+            if (-parent[find(parent, from)] < minArea) java.util.Arrays.fill(fg, from, to, 255);
+        });
+    }
+
+    interface Run { void accept(int from, int to); }
+
+    /** Calls fn with the first and past-the-end index of each horizontal run of
+     *  ink (fg < thr), in index order. */
+    static void eachRun(double[] fg, int w, int h, int thr, Run fn) {
         for (int y = 0; y < h; y++) {
-            int base = y * w;
-            for (int x = 0; x < w;) {
-                if (fg[base + x] >= thr) { x++; continue; }
-                int s = x;
-                while (x < w && fg[base + x] < thr) x++;
-                if (-parent[find(parent, base + s)] < minArea) java.util.Arrays.fill(fg, base + s, base + x, 255);
+            for (int i = y * w, end = i + w; i < end;) {
+                if (fg[i] >= thr) { i++; continue; }
+                int s = i;
+                while (i < end && fg[i] < thr) i++;
+                fn.accept(s, i);
             }
         }
     }
@@ -496,7 +601,7 @@ public class ZigZag {
         int ra = find(parent, a), rb = find(parent, b);
         if (ra == rb) return;
         if (parent[ra] > parent[rb]) { int t = ra; ra = rb; rb = t; }   // ra = larger
-        parent[ra] += parent[rb];
+        parent[ra] = Math.max(-(1 << 30), parent[ra] + parent[rb]);     // capped: stays an int
         parent[rb] = ra;
     }
 
@@ -527,10 +632,9 @@ public class ZigZag {
     /** Pass B for pixels from..to-1. */
     static void foreground(byte[] gray, int[] sumBg, int[] cntBg, double[] fg, int from, int to) {
         for (int i = from; i < to; i++) {
-            int cnt = cntBg[i];
-            double meanBg = cnt > 0 ? (double) sumBg[i] / cnt : 0;
-            double v = gray[i] & 0xFF;
-            fg[i] = (v >= meanBg || cnt == 0) ? 255 : Math.min(255, v * 256 / Math.max(1, meanBg));
+            int cnt = cntBg[i], v = gray[i] & 0xFF;
+            // v >= sum / cnt, in integers (cnt 0 included: 0 >= 0), so paper costs no division
+            fg[i] = v * cnt >= sumBg[i] ? 255 : Math.min(255, v * 256.0 / Math.max(1, (double) sumBg[i] / cnt));
         }
     }
 
@@ -612,14 +716,19 @@ public class ZigZag {
         if (output != null && (inputs.size() > 1 || new File(output).isDirectory()
                 || output.endsWith(File.separator) || output.endsWith("/"))) {
             outDir = new File(output);
+            if (outDir.isFile()) {
+                System.err.println(output + " is a file, and several inputs need a directory");
+                return 2;
+            }
             outDir.mkdirs();
         }
 
         StringBuilder csv = new StringBuilder(
-                "input,output,mode,size,weight,otsu,threshold,despeckle,backend,in_width,in_height,"
+                "input,output,mode,size,weight,otsu,threshold,despeckle,gamma,backend,in_width,in_height,"
                 + "out_width,out_height,load_ms,proc_ms,save_ms\n");
         double totLoad = 0, totProc = 0, totSave = 0;
         int count = 0, failed = 0;
+        java.util.Set<File> written = new java.util.HashSet<>();
         for (String[] entry : inputs) {
             String input = entry[0], rel = entry[1];
             File in = new File(input);
@@ -629,7 +738,10 @@ public class ZigZag {
                 continue;
             }
             long t0 = System.nanoTime();
-            BufferedImage img = ImageIO.read(in);
+            BufferedImage img = null;
+            try {
+                img = read(in);
+            } catch (IOException | RuntimeException e) { /* ImageIO throws either on a damaged file */ }
             if (img == null) {
                 System.err.println("Cannot read image: " + input);
                 failed++;
@@ -643,11 +755,16 @@ public class ZigZag {
 
             File dst;
             if (outDir != null) {
-                dst = new File(outDir, rel.replaceFirst("\\.[^.]+$", "") + "_ZZ.png");
+                dst = new File(outDir, stem(rel) + "_ZZ.png");
                 if (dst.getParentFile() != null) dst.getParentFile().mkdirs();
             } else {
                 dst = output != null ? new File(output)
-                        : new File(input.replaceFirst("\\.[^.]+$", "") + "_ZZ.png");
+                        : new File(stem(input) + "_ZZ.png");
+            }
+            if (!written.add(dst.getCanonicalFile())) {
+                System.err.println("Not written, another input gave the same output: " + input + " -> " + dst);
+                failed++;
+                continue;
             }
             t0 = System.nanoTime();
             // our own stream: ImageIO.write(img, fmt, File) prints a stack trace on a bad path
@@ -665,9 +782,9 @@ public class ZigZag {
             totSave += tSave;
             count++;
             Info f = res.info;
-            csv.append(String.format(Locale.ROOT, "%s,%s,%s,%d,%d,%d,%d,%d,cpu,%d,%d,%d,%d,%.1f,%.1f,%.1f\n",
+            csv.append(String.format(Locale.ROOT, "%s,%s,%s,%d,%d,%d,%d,%d,%s,cpu,%d,%d,%d,%d,%.1f,%.1f,%.1f\n",
                     csvField(input), csvField(dst.getPath()), opts.mode, f.size, f.weight,
-                    f.otsu, f.threshold, f.despeckle, img.getWidth(), img.getHeight(),
+                    f.otsu, f.threshold, f.despeckle, f.gamma, img.getWidth(), img.getHeight(),
                     res.image.getWidth(), res.image.getHeight(), tLoad, tProc, tSave));
             String sizeS = f.autoSize ? f.size + " (auto)" : String.valueOf(f.size);
             String otsuS = f.threshold != f.otsu
@@ -679,7 +796,12 @@ public class ZigZag {
                     input, dst, sizeS, f.weight, f.despeckle, otsuS, timing);
         }
         if (csvPath != null && count > 0) {
-            java.nio.file.Files.writeString(java.nio.file.Paths.get(csvPath), csv.toString());
+            try {
+                java.nio.file.Files.writeString(java.nio.file.Paths.get(csvPath), csv.toString());
+            } catch (IOException e) {
+                System.err.println("Cannot write metrics: " + csvPath);
+                return 1;
+            }
             System.out.println("metrics -> " + csvPath);
         }
         if (showTime && count > 1) {
@@ -688,6 +810,11 @@ public class ZigZag {
                     count, totLoad / 1000, totProc / 1000, totProc / count, totSave / 1000);
         }
         return failed > 0 ? 1 : 0;
+    }
+
+    /** A path without its extension. */
+    static String stem(String path) {
+        return path.replaceFirst("\\.[^./\\\\]+$", "");
     }
 
     /** Quote a CSV field if it contains a comma or a quote. */
@@ -703,27 +830,29 @@ public class ZigZag {
         if (!pattern.contains("*") && !pattern.contains("?")) {
             return java.util.List.<String[]>of(new String[]{ pattern, new File(pattern).getName() });
         }
+        if (File.separatorChar == '\\') pattern = pattern.replace('\\', '/');   // \ escapes in Java's globs
+        if (pattern.startsWith("./")) pattern = pattern.substring(2);              // paths come out normalized
         java.util.List<String[]> out = new java.util.ArrayList<>();
+        String glob = pattern.replaceAll("[\\[\\]{}]", "\\\\$0");               // these are plain characters here
         int wc = pattern.indexOf('*');
         int q = pattern.indexOf('?');
         if (wc < 0 || (q >= 0 && q < wc)) wc = q;
-        int slash = Math.max(pattern.lastIndexOf('/', wc), pattern.lastIndexOf('\\', wc));
-        boolean wildDir = pattern.indexOf('/', wc) >= 0 || pattern.indexOf('\\', wc) >= 0;
+        int slash = pattern.lastIndexOf('/', wc);
+        boolean wildDir = pattern.indexOf('/', wc) >= 0;
         if (wildDir) {     // ** or a wildcard in a directory name ("scans/*/p*.jpg")
             java.nio.file.Path root = java.nio.file.Paths.get(slash >= 0 ? pattern.substring(0, slash) : ".");
             // without **, the walk never needs to go deeper than the pattern
             int depth = Integer.MAX_VALUE;
             if (!pattern.contains("**")) {
                 depth = 0;
-                for (char c : pattern.substring(slash + 1).toCharArray()) if (c == '/' || c == '\\') depth++;
+                for (char c : pattern.substring(slash + 1).toCharArray()) if (c == '/') depth++;
                 depth++;
             }
             // Java's glob requires ** to span at least one directory; Python's
             // recursive glob lets it span zero, so also try the collapsed form
-            var deep = java.nio.file.FileSystems.getDefault().getPathMatcher("glob:" + pattern);
+            var deep = java.nio.file.FileSystems.getDefault().getPathMatcher("glob:" + glob);
             var flat = java.nio.file.FileSystems.getDefault()
-                    .getPathMatcher("glob:" + pattern.replace("/**/", "/").replace("\\**\\", "\\")
-                            .replaceFirst("^\\*\\*[/\\\\]", ""));   // leading **/ too
+                    .getPathMatcher("glob:" + glob.replace("/**/", "/").replaceFirst("^\\*\\*/", ""));   // leading **/ too
             if (!java.nio.file.Files.isDirectory(root)) return out;
             java.nio.file.Path base = root.normalize();     // "." -> "", so rel has no "../"
             try (var st = java.nio.file.Files.walk(root, depth)) {
@@ -733,10 +862,10 @@ public class ZigZag {
                   .forEach(f -> out.add(new String[]{ f.toString(), base.relativize(f).toString() }));
             }
         } else {
-            java.nio.file.Path p = java.nio.file.Paths.get(pattern);
-            java.nio.file.Path dir = p.getParent() == null ? java.nio.file.Paths.get(".") : p.getParent();
+            // split as text: on Windows, Paths.get rejects a * or a ?
+            java.nio.file.Path dir = java.nio.file.Paths.get(slash >= 0 ? pattern.substring(0, slash + 1) : "");
             if (!java.nio.file.Files.isDirectory(dir)) return out;
-            try (var ds = java.nio.file.Files.newDirectoryStream(dir, p.getFileName().toString())) {
+            try (var ds = java.nio.file.Files.newDirectoryStream(dir, glob.substring(glob.lastIndexOf('/') + 1))) {
                 for (java.nio.file.Path f : ds) out.add(new String[]{ f.toString(), f.getFileName().toString() });
             }
         }

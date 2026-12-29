@@ -1,167 +1,154 @@
-<p align="center"><img src="assets/zigzag-logo.png" alt="ZigZag logo" width="220"></p>
+<h1 align="center"><img src="assets/zigzag-logo.png" alt="" width="72"><br>ZigZag</h1>
 
-# ZigZag
+<p align="center">
+<b>Turns photos of documents into clean black on white, whatever the light.</b><br>
+Document image binarization and background removal — no machine learning, no dependency on a model, one small file per language.
+</p>
 
-**ZigZag** is a robust, machine-learning-free algorithm for **document image binarization** and **background removal**, designed for photos captured under difficult, non-uniform lighting. Built on running box sums, it is fast, accurate and simple: a 5.4 MP document photo takes about 0.14 s in Java, 0.33 s in JavaScript and 0.47 s in Python on two CPU cores.
+<p align="center">
+<a href="https://bloechle.github.io/zigzag/"><b>▶ Try it in your browser</b></a> ·
+<a href="https://doi.org/10.1145/3685650.3685661">Paper</a> ·
+<a href="CHANGELOG.md">Changelog</a> ·
+<a href="#citation">Cite</a>
+</p>
 
-**[▶ Try the live demo](https://bloechle.github.io/zigzag/)** — runs entirely in your browser, no upload.
+<p align="center">
+<a href="https://github.com/Bloechle/zigzag/actions/workflows/parity.yml"><img src="https://github.com/Bloechle/zigzag/actions/workflows/parity.yml/badge.svg" alt="parity"></a>
+<a href="https://github.com/Bloechle/zigzag/actions/workflows/app.yml"><img src="https://github.com/Bloechle/zigzag/actions/workflows/app.yml/badge.svg" alt="app"></a>
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue" alt="AGPL-3.0"></a>
+</p>
 
-📄 Read the paper: [*ZigZag: A Robust Adaptive Approach to Non-Uniformly Illuminated Document Image Binarization*](https://doi.org/10.1145/3685650.3685661) — ACM DocEng 2024, where it received the [Best Paper Award](https://www.acm.org/conferences/best-paper-awards-2024). ZigZag was also among the new algorithms assessed by the DocEng 2024 [competition on binarizing photographed document images](https://doi.org/10.1145/3685650.3686793), which evaluated 23 new and 75 classical algorithms for quality, time and space.
+![Three photographed pages, in a shadow, on crumpled paper and under a flash: the photo above the diagonal, ZigZag's output below](assets/before-after.jpg)
 
-## Repository layout
+ZigZag was published at ACM DocEng 2024, where it received the [Best Paper Award](https://www.acm.org/conferences/best-paper-awards-2024). This repository holds its three implementations, **Python, Java and JavaScript, which give the same output bit for bit**, a WebGPU accelerator, and a web app that works offline and never uploads anything.
 
-| File / folder | Content |
-|---|---|
-| [`ports/zigzag.py`](ports/zigzag.py) | Reference implementation — single file, CPU/GPU backends, full CLI |
-| [`ports/ZigZag.java`](ports/ZigZag.java) | Java implementation — single file, multi-threaded, same options as the Python CLI |
-| [`js/zigzag.js`](js/zigzag.js) | Browser implementation — dependency-free ES module |
-| [`js/zigzag-gpu.js`](js/zigzag-gpu.js) | Optional WebGPU accelerator — same pipeline as WGSL compute shaders |
-| [`js/zigzag-worker.js`](js/zigzag-worker.js) | Runs the CPU port off the main thread for the web app |
-| [`index.html`](index.html) | Web app & demo — single self-contained page built on `zigzag.js` |
-| [`sw.js`](sw.js) | PWA service worker — must stay at the repository root (GitHub Pages scope) |
-| [`tools/parity.py`](tools/parity.py) | Cross-port parity harness — proves the three ports agree bit for bit |
-| [`tools/app_check.py`](tools/app_check.py) | Web app check — GPU vs CPU, the app's controls, offline reload, in headless Chromium |
-| [`CHANGELOG.md`](CHANGELOG.md) | Version history — what changed in the default output, and how to reproduce older results |
-| [`examples/`](examples/) | Sample input images and their binarized outputs |
-| [`assets/`](assets/) | Logo and app icons — SVG masters and the rendered PNGs |
+## Quick start
 
-## Algorithm
-
-ZigZag is a two-pass local mean filter. **Pass A** classifies likely background pixels: a pixel is background when its value reaches the weighted local mean (`weight`, in percent, over a `size`×`size` window). **Pass B** normalizes each pixel against the local mean of background-only pixels, which equalizes non-uniform illumination and makes the foreground histogram cleanly bimodal; a single global Otsu threshold then suffices. See the paper for the details.
-
-`size` is the window, in pixels. By default it is chosen from the image itself, one window per 45 px of diagonal, clamped to 20–250 px: `size = clamp(floor(diagonal / 45 + 0.5), 20, 250)`, i.e. 35 px for a 900×1273 page, 77 px for the 1965×2861 example photos and 111 px for a 12 MP (4000×3000) photo. A fixed window suits one resolution and degrades at the others; the automatic rule keeps the window proportional to the page whatever the camera. Pass an explicit size to override it.
-
-`weight` is the mean percentage (default 90). It rarely needs changing: 85–90 suits clean and degraded pages alike, and 100 is too strict.
-
-`despeckle` (off by default) removes ink specks: after thresholding, 8-connected ink components smaller than an area are turned back into paper. On a dark, noisy photo, normalizing against a small background amplifies the sensor noise, and the global threshold cannot tell that grain from faint ink; this is where it helps. Give an area in pixels, or `auto` for `round(size² / 225)` — 4 at size 30, 26 at 77. It is off by default because the area follows the image, not the print: on small text photographed at a high resolution it also removes the dots of i and j and fine punctuation.
-
-`threshold-offset` (default 0) manually shifts the automatic Otsu threshold up or down — automatic detection is preserved, the offset just nudges the cut. Like the despeckle, it is effective in all three modes.
-
-`gamma` is the gray and color outputs' gamma: each level `v` becomes `floor(255 × (v / 255)^gamma + 0.5)`, so above 1 the ink comes out darker while the paper's white stays white (2: a stroke of 100 becomes 39), below 1 lighter. By default 1.5 in gray (the ink a shade deeper, as a scanner gives it) and 1 in color. It changes neither the threshold nor the binary output. The 256 levels are the same in every port: `tools/parity.py` compares the curve of 108 gammas in each.
-
-Output modes: `binary` (thresholded, 2× upsampled by default for detail preservation), `gray` (normalized foreground; the background, at or above the Otsu threshold, is cleaned to pure white — the cutoff is thresholded at 2× and averaged back, i.e. antialiased for free), `color` (same antialiased cleanup, with the original colors re-applied to the foreground — luminance-guided, hue-preserving).
-
-The three ports share the same float64 arithmetic and produce **bit-identical outputs** across languages, using separable running box sums in O(n). The box sums run on integers (gray levels and flags in, int32 sums out), exact whatever the order of the additions. This is not a claim but a test: [`tools/parity.py`](tools/parity.py) runs all three over a matrix of images (colour, grayscale, RGBA, 16-bit, an A4-sized page, a page sown with specks of every size, and degenerate 1-pixel-wide cases), modes and parameters — automatic and fixed sizes, despeckle automatic, explicit and off, 2× and 1× binary output — and compares every pixel. It also checks that the automatic size rule returns the same integer in every port over some ten thousand image dimensions, chosen around the clamps and where the diagonal falls closest to a rounding boundary. The JS port is fed pixels already decoded by OpenCV, since in the browser the canvas does the decoding: for JS the harness proves the computation, not the decoder.
+**Python** 3.9+
 
 ```sh
-python tools/parity.py     # 858 comparisons — any divergence is a bug
+pip install git+https://github.com/Bloechle/zigzag
+zigzag photo.jpg                        # writes photo_ZZ.png
 ```
-
-It runs in CI on every change to a port ([`.github/workflows/parity.yml`](.github/workflows/parity.yml)). It has already earned its keep: it caught the Java port decoding grayscale images through a linear-gray colour space, which shifted every sample (1 → 13, 128 → 186) against the Python and JS ports.
-
-## Python (reference implementation)
-
-One file; requires NumPy and OpenCV:
-
-```sh
-pip install numpy opencv-python
-python ports/zigzag.py photo.jpg                    # binary, automatic size
-python ports/zigzag.py -m color photo.jpg           # color foreground
-python ports/zigzag.py -d auto noisy.jpg            # remove specks (dark, noisy photos)
-python ports/zigzag.py -t *.jpg -o cleaned/         # batch into a directory, with timings
-```
-
-The result is written next to each input as `<name>_ZZ.png`. Options: `-m` mode; `-s` window size or `auto`; `-w` weight; `-d` despeckle area or `auto` (default 0, every speck kept); `-T` threshold offset; `-g` gamma of the gray and color outputs (default 1.5 in gray, 1 in color); `-o` output file — or directory when batching; `-t` separate load / process / save timings plus a batch summary; `--csv path` per-image metrics (parameters, thresholds, dimensions, timings) as CSV; `--no-upsample` to skip the binary 2×; `--version`. The exit status is 0 on success, 1 when an input could not be read or written, 2 for a bad command line. `*`, `?` and `**` (recursive) patterns are expanded even where the shell does not (Windows) — e.g. `"scans/**/*.jpg"`, whose folder tree is mirrored under the output directory. Batching is noticeably faster per image: the first image pays the warm-up (NumPy/CuPy), the rest run at full speed.
 
 ```python
-from zigzag import process
-out, info = process(rgb)            # rgb: HxWx3 uint8; info: size, despeckle, otsu, threshold…
+from zigzag import process, read_rgb
+out, info = process(read_rgb("photo.jpg"))      # HxWx3 uint8 RGB in, uint8 out
 ```
 
-**Optional NVIDIA GPU acceleration** — install CuPy and the GPU backend is auto-detected; the pipeline then runs in VRAM (exact integral-image sums, outputs identical to the CPU backend; the despeckle's connected components are labelled on the host):
+[`ports/zigzag.py`](ports/zigzag.py) is a single file: copying it next to your code works too (it needs NumPy and OpenCV).
+
+**Java** 11+, one file, no dependency, no compilation step
 
 ```sh
-pip install cupy-cuda12x
-python ports/zigzag.py photo.jpg                    # gpu when available
-python ports/zigzag.py -b cpu photo.jpg             # force a backend (auto|gpu|cpu)
+java ports/ZigZag.java photo.jpg
 ```
-
-## Java
-
-One file, no dependencies, multi-threaded across all cores, and the fastest port. It needs **Java 11+** and runs directly — no compilation step, no flag:
-
-```sh
-java ports/ZigZag.java photo.jpg                 # binary, automatic size
-java ports/ZigZag.java photo.jpg --mode=color    # color foreground
-java ports/ZigZag.java noisy.jpg --despeckle=auto --output=clean.png
-java ports/ZigZag.java *.jpg --output=cleaned/ --time
-```
-
-Options: `--mode=binary|gray|color` · `--size=N|auto` (up to 2048) · `--weight=N` · `--despeckle=N|auto` · `--threshold-offset=N` · `--gamma=X` · `--output=path|dir` · `--no-upsample` · `--time` (separate load / process / save timings plus a batch summary) · `--csv=path` (per-image metrics as CSV, same columns as the Python CLI) · `--version`. Accepts multiple inputs; `*`, `?` and `**` (recursive) patterns are expanded even where the shell does not (Windows), in file and folder names alike — e.g. `"scans/**/*.jpg"` or `"scans/*/page*.jpg"`, whose folder tree is mirrored under the output directory. Exit status as for the Python CLI.
-
-### API
 
 ```java
-ZigZag.Options opts = new ZigZag.Options();   // mode, size, weight, upsample, thresholdOffset, despeckle, gamma
-opts.mode = "binary";                         // size defaults to ZigZag.AUTO, despeckle to 0 (AUTO on request)
-ZigZag.Result res = ZigZag.process(image, opts);
-// res.image (BufferedImage), res.info (size used and whether it was automatic,
-// despeckle area, auto Otsu, applied threshold)
+ZigZag.Options opts = new ZigZag.Options();         // the defaults
+ZigZag.Result res = ZigZag.process(ZigZag.read(new File("photo.jpg")), opts);
+// res.image: BufferedImage · res.info: the parameters and threshold used
 ```
 
-## JavaScript & web demo
+To call it from a project, copy the file and add your `package` line.
 
-[`zigzag.js`](js/zigzag.js) is a dependency-free ES module operating on canvas `ImageData`:
+**JavaScript**, browser or Node 18+, one dependency-free ES module
 
-```html
-<script type="module">
-  import { ZigZag } from './js/zigzag.js';
-
-  const { data, width, height, info } = ZigZag.process(imageData, { mode: 'binary' });
-  // info: parameters used (size, autoSize, despeckle), auto Otsu and applied threshold
-</script>
+```js
+import { ZigZag } from './js/zigzag.js';
+// or: npm install github:Bloechle/zigzag, then import from 'zigzag-binarization'
+const { data, width, height, info } = ZigZag.process(imageData);    // canvas ImageData in, RGBA out
 ```
 
-Like the Python and Java ports, `size` defaults to its automatic rule (`null` or `'auto'`) and `despeckle` to 0, with `'auto'` on request (`autoSize(w, h)` and `autoDespeckle(size)` are exported), `thresholdOffset` (default 0) shifts the auto Otsu threshold and `gamma` (default `null`: 1.5 in gray, 1 in color) darkens the gray and color outputs' ink above 1 (`gammaCurve(gamma)` is exported); `info` reports both the auto and the applied values. Invalid options throw rather than produce a degenerate image.
+## Options
 
-[`zigzag-gpu.js`](js/zigzag-gpu.js) is an optional WebGPU accelerator running the same pipeline as compute shaders. The foreground is cached on the GPU, so switching the output mode or the 2× upsample is near-instant; the despeckle, a connected-component pass that is sequential by nature, runs on the CPU with the CPU port's own function, and its result is cached per threshold. WebGPU uses float32 (no f64), so a handful of boundary pixels may differ from the CPU output by ±1 gray level — visually identical; [`tools/app_check.py`](tools/app_check.py) measures it on every change:
+The defaults suit most photos. The three ports take the same options.
+
+| Option | Default | What it does | Python | Java | JavaScript |
+|---|---|---|---|---|---|
+| mode | binary | `binary`: black on white, at twice the resolution · `gray`: evened-out gray levels, paper pure white · `color`: the same with the original colors | `-m` | `--mode=` | `mode` |
+| size | auto | side of the local window, in pixels, 2–2048 | `-s` | `--size=` | `size` |
+| weight | 90 | how bright a pixel must be to count as paper, in % of its surroundings; 85–90 suits nearly every page | `-w` | `--weight=` | `weight` |
+| threshold offset | 0 | shifts the automatic threshold: above 0 keeps more ink | `-T` | `--threshold-offset=` | `thresholdOffset` |
+| despeckle | 0 (off) | removes ink specks: `auto` for the grain of dark or noisy photos, or every speck under N pixels | `-d` | `--despeckle=` | `despeckle` |
+| gamma | 1.5 in gray, 1 in color | gray and color only: above 1, darker ink | `-g` | `--gamma=` | `gamma` |
+| no upsampling | | binary at the photo's own resolution | `--no-upsample` | `--no-upsample` | `upsample: false` |
+
+### Command lines
+
+```sh
+zigzag -m gray page.jpg -o clean.png            # java ports/ZigZag.java page.jpg --mode=gray --output=clean.png
+zigzag "scans/**/*.jpg" -o cleaned/ -t          # a whole tree, mirrored under cleaned/, with timings
+zigzag -d auto dark.jpg                         # a dark, noisy photo
+```
+
+Outputs are PNG files. Photos are read upright (EXIF orientation), transparent images on white paper. `*`, `?` and `**` are expanded even where the shell does not (Windows). In a batch, a file that cannot be read or would overwrite another's output is reported and skipped. `--csv` writes one line of parameters and timings per image. Exit status: 0 done, 1 an image failed, 2 bad command line.
+
+### NVIDIA GPU (Python)
+
+With [CuPy](https://cupy.dev) installed (`pip install cupy-cuda12x`), the Python port runs on the GPU by itself; `-b cpu` or `-b gpu` forces a backend.
+
+### WebGPU (browser)
 
 ```js
 import { ZigZagGPU } from './js/zigzag-gpu.js';
-
 if (ZigZagGPU.isSupported()) {
     const gpu = new ZigZagGPU();
     await gpu.init();
-    gpu.maxPixels;                                       // device ceiling, see below
-    await gpu.uploadImage(imageData);                    // once per image
-    const res = await gpu.process({ mode: 'binary' });   // same result shape
+    await gpu.uploadImage(imageData);                    // once per image, up to gpu.maxPixels
+    const res = await gpu.process({ mode: 'binary' });   // same options, same result shape
 }
 ```
 
-It takes the same options with the same defaults, resolved by the same code as the CPU port. Its box sums are float32, which stays exact up to a 255 px window; larger windows are refused (the automatic size stops at 250). The 2× buffers cost 16 bytes per source pixel, and WebGPU's *default* storage-buffer binding limit is 128 MiB — only ~8.4 MP. `init()` therefore requests the adapter's real limits and exposes the resulting ceiling as `gpu.maxPixels`; downscale to it before uploading. Every submit runs inside a validation error scope, so a rejected dispatch throws instead of silently returning an unwritten buffer, which is what makes the CPU fallback reliable. The Otsu threshold and the despeckle are imported from `zigzag.js` rather than reimplemented, so the two backends cannot diverge on them.
+WebGPU computes in float32, so a few gray or color pixels in ten million may differ from the CPU by one level before gamma. Windows above 255 px are refused. Errors throw, so falling back to `ZigZag.process` is safe.
 
-[`index.html`](index.html) turns the repository into a mobile-first web app: shoot with the camera, pick, drop, or paste a document photo, switch between B&W and Gray (the color output is in the ports and their command lines), rotate, tune **Window** (`size`, automatic by default, or a fixed window in px), **Background** (`weight`), **Ink** (`threshold-offset`) and **Specks** (the despeckle, off by default), each with a plain-language explanation behind the **?** in the settings sheet, pinch-zoom and pan the preview — full width on a phone, the whole page on a landscape screen (double-tap to reset), swipe the comparison slider against the original (tap to toggle), and save, share or copy the result. Settings and mode are remembered between visits, and the keyboard drives everything on desktop: `1` `2` modes, `R` rotate, `T` tune, `S` save, `C` share/copy, `N` new, `0` reset view, `+` `-` zoom, `space` toggle original, `←` `→` move the comparison slider, `Esc` close the settings.
+## How it works
 
-Everything runs on-device: on the GPU when WebGPU is available (Chrome, Edge, Safari 26+, Firefox 141+ on Windows and macOS), otherwise on the CPU port in a Web Worker, split across the device's cores for large images, so the interface stays responsive — the status line shows which backend ran. When a browser refuses to allocate the 2× output canvas, the app drops to 1× rather than showing a blank result. The page is an installable PWA: add it to your home screen and it works offline (`manifest.json` + `sw.js`, stale-while-revalidate; the example photo is fetched on demand, so **try an example** needs one online visit first). Installed, it receives images: **Share** a photo to ZigZag from the gallery on Android, or **Open with** ZigZag on the desktop. A new version installs in the background and takes over on the landing page or at the next **New**, never in the middle of an image. It is published with GitHub Pages at **[bloechle.github.io/zigzag](https://bloechle.github.io/zigzag/)**. To run it locally, serve the folder (ES modules don't load from `file://`):
+1. **Pass A — find the paper.** A pixel is paper when it reaches `weight` % of the mean of the window around it.
+2. **Pass B — even out the light.** Each pixel is divided by the mean of the *paper* pixels around it. Shadows and gradients vanish; ink becomes the same darkness everywhere.
+3. **Threshold.** One global Otsu threshold now suffices.
+
+The means are running sums on integers, so the cost does not depend on the window size. By default the window follows the image, one per 45 pixels of diagonal: `clamp(round(diagonal / 45), 20, 250)`, that is 35 px for a 900×1273 page and 111 px for a 12 MP photo.
+
+Two refinements come after the paper: the output is thresholded at twice the resolution (binary), or that finer mask is averaged back to antialias the edges (gray, color); and `despeckle auto` removes components smaller than `size² / 225` pixels unless they look printed, meaning dark, or close to a larger component like the dot of an i.
+
+**Known limit.** The inside of a dark area much larger than the window, such as a black banner, has no paper around it and may turn white. A larger `size` helps.
+
+## Speed
+
+`examples/01_letter.jpg`, 5.4 megapixels, two CPU cores, milliseconds, reading and writing excluded ([`tools/speed.py`](tools/speed.py)):
+
+| | binary | gray | color |
+|---|---|---|---|
+| Python | 125 | 130 | 165 |
+| Java | 145 | 155 | 330 |
+| JavaScript | 265 | 280 | 390 |
+
+These are the best of ten runs in one process, as in a batch: a single command also pays for starting up, about half a second in Python and two in Java. Python and Java use every core. So does the web app, in workers; the JavaScript module alone runs on one.
+
+## Web app
+
+[bloechle.github.io/zigzag](https://bloechle.github.io/zigzag/) is this repository's `index.html`, published as is. Take, drop, paste or share a photo, compare before and after, tune, save. Everything runs on your device, with [WebGPU where your browser has it](https://github.com/gpuweb/gpuweb/wiki/Implementation-Status) and on every core otherwise; installed, it works offline. To run it locally:
 
 ```sh
-python -m http.server   # then open http://localhost:8000
+python -m http.server       # then open http://localhost:8000
 ```
 
 ## Examples
 
-[`examples/`](examples/) holds six document photos under difficult light and their binarized outputs (`*_ZZ.png`), made with the default settings of the current version. The pages are our own: original text, rendered, printed and photographed in simulation (paper texture, ink spread, lighting, lens and sensor, JPEG), so they can be shared freely under the repository's licence.
+[`examples/`](examples/) holds six document photos and their default outputs (`*_ZZ.png`): a [letter](examples/01_letter.jpg) in a shadow, a [timetable](examples/02_timetable.jpg), a [manual](examples/03_manual.jpg) in weak toner, a [form](examples/04_form.jpg) on crumpled paper, a [revision sheet](examples/05_study.jpg) with highlighter and a stamp (try `-m color`), a [notice](examples/06_poster.jpg) under a flash. The texts are our own and the photographs simulated, so they can be shared under the repository's licence.
 
-| Photo | What it shows |
-|---|---|
-| [`01_letter.jpg`](examples/01_letter.jpg) | a signed letter in a cast shadow (5.4 MP, the web app's example) |
-| [`02_timetable.jpg`](examples/02_timetable.jpg) | tables with shaded rows, a shadow and a flash spot |
-| [`03_manual.jpg`](examples/03_manual.jpg) | a page printed with weak toner, in a shadow |
-| [`04_form.jpg`](examples/04_form.jpg) | a filled-in form on crumpled paper |
-| [`05_study.jpg`](examples/05_study.jpg) | highlighter and a stamp — try `--mode=color` |
-| [`06_poster.jpg`](examples/06_poster.jpg) | a notice under a strong flash |
+## Same output everywhere, and over time
 
-## Versions
+[`tools/parity.py`](tools/parity.py) runs the three ports over 17 images, 3 modes and 11 parameter sets and compares every pixel, on each change, with Java 11, 21 and 25. For JavaScript it proves the computation; the decoding is the browser's.
 
-The three ports carry the same version number (`zigzag.__version__`, `ZigZag.VERSION`, the `VERSION` export of `zigzag.js`, and `--version` on both command lines). A minor version may change the default output; every such change is listed in [`CHANGELOG.md`](CHANGELOG.md) together with the options that reproduce the previous one. Results computed with 1.0 are reproduced exactly with a fixed size of 30 (`-s 30`, `--size=30`, `{ size: 30 }`); results of 1.2–1.3 with the despeckle on (`-d auto`, `--despeckle=auto`, `{ despeckle: 'auto' }`).
+The ports share one version number. When a version changes the default output, the [changelog](CHANGELOG.md) says so, with the options that restore the previous one when there are any: `-s 30 -g 1` for the 1.0 defaults.
 
-## Development
+## Contributing
 
-Two gates, both in CI. Any change to a port must keep [`tools/parity.py`](tools/parity.py) green; it needs NumPy, OpenCV, a JDK 11+ and Node 18+, and CI runs it on JDK 11, 21 and 25. Any change to the web app or the browser ports must keep [`tools/app_check.py`](tools/app_check.py) green; it needs Playwright (`pip install playwright && python -m playwright install chromium`). The web app is published by GitHub Pages straight from `main`, so run the app check before pushing, not after. Its service worker serves from cache first, so a release must also bump `CACHE` in [`sw.js`](sw.js), or installed copies keep the previous version.
+Issues and pull requests are welcome; [CONTRIBUTING.md](CONTRIBUTING.md) says how to run the checks. A photo ZigZag gets wrong is a useful issue in itself.
 
 ## Citation
-
-If you use ZigZag in your research, please cite (GitHub's « Cite this repository » reads the same reference from [`CITATION.cff`](CITATION.cff)):
 
 ```bibtex
 @inproceedings{10.1145/3685650.3685661,
@@ -177,11 +164,12 @@ If you use ZigZag in your research, please cite (GitHub's « Cite this repositor
   isbn      = {9798400711695},
   articleno = {3},
   numpages  = {10},
-  keywords  = {OCR, binarization, image processing, image thresholding},
   location  = {San Jose, CA, USA}
 }
 ```
 
+ZigZag was also among the algorithms assessed by the DocEng 2024 [competition on binarizing photographed document images](https://doi.org/10.1145/3685650.3686793).
+
 ## License
 
-ZigZag is released under the **GNU AGPL v3** (see [LICENSE](LICENSE)) — a copyleft license: any derivative work must remain open source under a compatible license.
+[GNU AGPL v3](LICENSE), version 3 only. You may use, change and share ZigZag; if you distribute it, or let people use a modified version over a network, you must offer them the source of that work under the same licence.

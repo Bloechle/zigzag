@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-only
 """
 Cross-port parity check — proves that zigzag.py, ZigZag.java and zigzag.js
 produce bit-identical output.
@@ -8,7 +9,9 @@ This harness generates synthetic documents (non-uniform lighting, several pixel
 formats, degenerate sizes), runs every port over a matrix of parameters and
 compares the results pixel by pixel. It also checks that the automatic window
 size rule gives the same integer in all three ports over a large sample of
-image dimensions.
+image dimensions, that files a phone or a scanner may hand over are read alike
+(orientation, transparency, damage), and that the default output of the example
+photos is the one committed: a change made to the three ports at once shows there.
 
 The JS port is fed pixels decoded by OpenCV: in the browser the canvas does the
 decoding, so what is proven here for JS is the computation, not the decoder.
@@ -21,15 +24,20 @@ runtime is reported as skipped, not as a failure).
 """
 
 import argparse
+import glob
 import json
 import os
+import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "ports"))
-from zigzag import auto_size, gamma_curve  # noqa: E402  (the reference rules)
+import zigzag  # noqa: E402  (the reference port)
+from zigzag import auto_size, gamma_curve, read_rgb  # noqa: E402
 
 import cv2
 import numpy as np
@@ -104,7 +112,27 @@ def corpus(d):
     # A4 proportions, large enough that the automatic size is not clamped (35)
     put("a4_jpg", cv2.resize(bgr, (900, 1273), interpolation=cv2.INTER_LINEAR), "jpg",
         [cv2.IMWRITE_JPEG_QUALITY, 92])
+    # clean pages: pure black on pure white (a 1-bit scan, ZigZag's own output), and
+    # a near-white one whose threshold reaches the cap
+    two = np.where(ink > 60, 0, 255).astype(np.uint8)
+    put("two_level", two)
+    put("near_white", np.where(ink > 60, 252, 255).astype(np.uint8))
+    # black ink on a transparent page: the ink is in the alpha channel alone
+    put("transparent_png", np.dstack([np.zeros((h, w, 3), np.uint8), 255 - two]))
+    # a phone held upright: the pixels lie on their side, EXIF orientation 6
+    ok, jpg = cv2.imencode(".jpg", bgr)
+    put_bytes = os.path.join(d, "exif_jpg.jpg")
+    with open(put_bytes, "wb") as f:
+        f.write(with_orientation(jpg.tobytes(), 6))
+    out.append(("exif_jpg", put_bytes))
     return out
+
+
+def with_orientation(jpg, value):
+    """A JPEG with an EXIF segment that holds the orientation tag alone."""
+    tiff = b"MM\0*" + struct.pack(">IHHHIHHI", 8, 1, 0x0112, 3, 1, value, 0, 0)
+    exif = b"Exif\0\0" + tiff
+    return jpg[:2] + b"\xff\xe1" + struct.pack(">H", len(exif) + 2) + exif + jpg[2:]
 
 
 # ── runners: each returns a HxW or HxWx3 uint8 array in RGB order ────────────
@@ -148,8 +176,7 @@ fs.writeFileSync(process.argv[4], Buffer.concat([
 def run_js(src, mode, size, weight, off, up, ds, g, d):
     raw = os.path.join(d, "in.rgba")
     if not os.path.exists(raw):
-        bgr = cv2.imread(src, cv2.IMREAD_COLOR)
-        rgba = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGBA)
+        rgba = cv2.cvtColor(read_rgb(src), cv2.COLOR_RGB2RGBA)
         with open(raw, "wb") as f:
             f.write(np.array([rgba.shape[1], rgba.shape[0]], np.int32).tobytes())
             f.write(rgba.tobytes())
@@ -330,7 +357,7 @@ def check_bands(images, d):
     equal the whole image, values and histogram, for any band count."""
     raws = []
     for name, src in images:
-        rgba = cv2.cvtColor(cv2.imread(src, cv2.IMREAD_COLOR), cv2.COLOR_BGR2RGBA)
+        rgba = cv2.cvtColor(read_rgb(src), cv2.COLOR_RGB2RGBA)
         raw = os.path.join(d, f"{name}.bands.rgba")
         with open(raw, "wb") as f:
             f.write(np.array([rgba.shape[1], rgba.shape[0]], np.int32).tobytes())
@@ -346,6 +373,56 @@ def check_bands(images, d):
     for line in (res.stdout + res.stderr).splitlines()[:4]:
         print(f"         {line}")
     return int(bad)
+
+
+# ── what the comparisons above cannot see ────────────────────────────────────
+
+def check_defaults():
+    """The default output of the example photos is the committed one: the ports
+    agree with each other even when all three drift together."""
+    bad = [os.path.basename(p) for p in sorted(glob.glob(os.path.join(ROOT, "examples", "*.jpg")))
+           if not np.array_equal(zigzag.process(read_rgb(p))[0], read(p[:-4] + "_ZZ.png"))]
+    print(f"  {'OK  ' if not bad else 'FAIL'} default output = examples/*_ZZ.png {bad or ''}")
+    return bool(bad)
+
+
+def check_versions():
+    """One version number everywhere."""
+    found = {}
+    for path, pattern in {"ports/zigzag.py": r"__version__ = '(.+?)'", "ports/ZigZag.java": r'VERSION = "(.+?)"',
+                          "js/zigzag.js": r"VERSION = '(.+?)'", "package.json": r'"version": "(.+?)"',
+                          "CITATION.cff": r"(?m)^version: (\S+)", "CHANGELOG.md": r"(?m)^## (\S+)"}.items():
+        with open(os.path.join(ROOT, path), encoding="utf-8") as f:
+            found[path] = re.search(pattern, f.read()).group(1)
+    ok = len(set(found.values())) == 1
+    print(f"  {'OK  ' if ok else 'FAIL'} one version: {found['ports/zigzag.py'] if ok else found}")
+    return not ok
+
+
+def check_batch(runners, images, d):
+    """A folder of real files: damaged ones and doubles are reported and counted,
+    the others written, exit status 1."""
+    src = os.path.join(d, "batch")
+    os.makedirs(os.path.join(src, "folder.jpg"))
+    good = open(dict(images)["color_jpg"], "rb").read()
+    png = open(dict(images)["color_png"], "rb").read()
+    for name, data in {"a.jpg": good, "b.jpg": b"not an image", "c.png": png[:len(png) // 2],
+                       "e.jpg": good, "e.png": png}.items():
+        with open(os.path.join(src, name), "wb") as f:
+            f.write(data)
+    fails = 0
+    for name, cmd in {"python": [sys.executable, PY, "-o"],
+                      "java": ["java", "-cp", JAVA_CP or "", "ZigZag", "--output="]}.items():
+        if name not in runners:
+            continue
+        out = os.path.join(d, f"batch_{name}")
+        cmd = cmd + [out] if name == "python" else cmd[:-1] + [cmd[-1] + out]
+        res = subprocess.run(cmd + [os.path.join(src, "*.*")], capture_output=True, text=True)
+        got = sorted(os.listdir(out))
+        ok = res.returncode == 1 and {"a_ZZ.png", "e_ZZ.png"} <= set(got) <= {"a_ZZ.png", "c_ZZ.png", "e_ZZ.png"}
+        print(f"  {'OK  ' if ok else 'FAIL'} batch with damaged files, {name}: exit {res.returncode}, {got}")
+        fails += not ok
+    return fails
 
 
 def main():
@@ -377,16 +454,19 @@ def main():
     images = corpus(d)
     ref = "python"
     others = [k for k in runners if k != ref]
-    checks = fails = 0
+    fails = 0
 
     print(f"\nautomatic size rule and gamma curve vs {ref}, and the row bands:")
     auto_fails = check_auto(runners, d) + check_gamma(runners, d)
     if "js" in runners:
         auto_fails += check_bands(images, d)
+    auto_fails += check_defaults() + check_versions() + check_batch(runners, images, d)
 
     print(f"\n{len(images)} images x {len(MODES)} modes x {len(PARAMS)} parameter sets "
           f"vs {ref}: {', '.join(others) or '(nothing to compare)'}\n")
-    for name, src in images:
+
+    def compare(image):
+        name, src = image
         sub = os.path.join(d, name)
         os.makedirs(sub, exist_ok=True)
         worst = []
@@ -396,15 +476,19 @@ def main():
                 a = runners[ref](src, mode, size, weight, off, up, ds, g, sub)
                 for other in others:
                     b = runners[other](src, mode, size, weight, off, up, ds, g, sub)
-                    checks += 1
                     if a.shape != b.shape:
                         worst.append(f"{other} {tag}: shape {a.shape} vs {b.shape}")
-                        fails += 1
                     elif not (a == b).all():
                         n = int((a != b).sum())
                         dmax = int(np.abs(a.astype(int) - b.astype(int)).max())
                         worst.append(f"{other} {tag}: {n} px differ, max delta {dmax}")
-                        fails += 1
+        return name, worst
+
+    checks = len(images) * len(MODES) * len(PARAMS) * len(others)
+    with ThreadPoolExecutor(os.cpu_count()) as pool:
+        results = list(pool.map(compare, images))
+    for name, worst in results:
+        fails += len(worst)
         status = "OK  " if not worst else "FAIL"
         print(f"  {status} {name}")
         for line in worst[:4]:

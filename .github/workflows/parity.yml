@@ -6,10 +6,13 @@ name: parity
 
 on:
   push:
-    paths: ['ports/**', 'js/**', 'tools/**', '.github/workflows/parity.yml']
+    paths: ['ports/**', 'js/**', 'tools/**', 'examples/**', 'package.json', 'pyproject.toml', 'CITATION.cff', 'CHANGELOG.md', '.github/workflows/parity.yml']
   pull_request:
-    paths: ['ports/**', 'js/**', 'tools/**', '.github/workflows/parity.yml']
+    paths: ['ports/**', 'js/**', 'tools/**', 'examples/**', 'package.json', 'pyproject.toml', 'CITATION.cff', 'CHANGELOG.md', '.github/workflows/parity.yml']
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   parity:
@@ -18,22 +21,22 @@ jobs:
       matrix:
         java: [11, 21, 25]   # the README promises Java 11+; 21 and 25 are the current LTS
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: ${{ matrix.java }}
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: '22'
 
-      - run: pip install numpy opencv-python-headless
+      - run: pip install . && zigzag --version      # brings NumPy and OpenCV
 
       - name: Python, Java and JS must agree pixel for pixel
         run: python tools/parity.py

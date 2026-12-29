@@ -20,7 +20,8 @@
  * 2r margin, ZigZag.bandRows), transferred, so no helper holds a copy of the
  * image between runs.
  *
- * Copyright (c) Jean-Luc Bloechle - AGPL v3
+ * Copyright (c) Jean-Luc Bloechle
+ * SPDX-License-Identifier: AGPL-3.0-only
  */
 
 import { ZigZag, resolveOptions } from './zigzag.js';

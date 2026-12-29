@@ -14,14 +14,15 @@
  *
  * Dependency-free ES module, separable rolling sums (O(n)), float64.
  *
- * Copyright (c) Jean-Luc Bloechle - AGPL v3
+ * Copyright (c) Jean-Luc Bloechle
+ * SPDX-License-Identifier: AGPL-3.0-only
  *
  * Usage (browser or Node):
  *   import { ZigZag } from './zigzag.js';
  *   const { data, width, height, info } = ZigZag.process(imageData, { mode: 'binary' });
  */
 
-const VERSION = '1.6.0';
+const VERSION = '1.7.0';
 // Opaque white / black as one 32-bit word each, built from bytes so the
 // value is right whatever the platform's endianness.
 const WHITE = new Uint32Array(new Uint8ClampedArray([255, 255, 255, 255]).buffer)[0];
@@ -38,6 +39,9 @@ const DEFAULTS = Object.freeze({
 /** The gray output's default gamma (null asks for it): its ink a shade deeper; color and binary keep 1. */
 const GRAY_GAMMA = 1.5;
 
+/** The automatic despeckle keeps a speck with a pixel under FAINT * threshold. */
+const FAINT = 0.7;
+
 /**
  * Automatic window size: one window per 45 px of image diagonal, clamped to
  * [20, 250]. Keeps the window proportional to the page whatever the camera
@@ -50,8 +54,8 @@ function autoSize(w, h) {
 }
 
 /**
- * Automatic despeckle area: ink specks smaller than round(size^2 / 225) pixels
- * are removed (an area, so it scales as the square of the window: 2 px at
+ * Automatic despeckle area: faint, isolated ink specks smaller than
+ * round(size^2 / 225) pixels are removed (an area, so it scales as the square of the window: 2 px at
  * size 20, 4 at 30, 26 at 77). Integer arithmetic, identical in every port.
  */
 function autoDespeckle(size) {
@@ -92,11 +96,12 @@ function resolveOptions(opts, w, h) {
     if (!(typeof o.gamma === 'number' && o.gamma > 0 && o.gamma <= 10)) {
         throw new RangeError(`invalid gamma: ${o.gamma} (expected a number in (0, 10])`);
     }
-    if (o.despeckle === 'auto') o.despeckle = autoDespeckle(o.size);
+    const autoSpecks = o.despeckle === 'auto';
+    if (autoSpecks) o.despeckle = autoDespeckle(o.size);
     if (!Number.isInteger(o.despeckle) || o.despeckle < 0) {
         throw new RangeError(`invalid despeckle: ${o.despeckle} (expected an integer >= 0)`);
     }
-    return { ...o, auto };
+    return { ...o, auto, autoSpecks };
 }
 
 /** The gray or color output's RGB levels through gammaCurve(gamma), in place (1: untouched). */
@@ -107,27 +112,54 @@ function applyGamma(rgba, gamma) {
     return rgba;
 }
 
-/** The vertical pass of the 2x upsampling for source row y: rowA holds output
- *  row 2y (sy = y - 0.25), rowB output row 2y+1 (sy = y + 0.25). */
-function verticalRows(src, w, h, y, rowA, rowB) {
-    const ya = Math.max(0, y - 1) * w, yc = y * w, yb = Math.min(h - 1, y + 1) * w;
-    for (let x = 0; x < w; x++) {
-        rowA[x] = src[ya + x] * 0.25 + src[yc + x] * 0.75;
-        rowB[x] = src[yc + x] * 0.75 + src[yb + x] * 0.25;
+/**
+ * Center-aligned 2x bilinear upsampling fused with thresholding, computed only
+ * where a sample can fall below thr: calls emit(x, y, tl, tr, bl, br) with the
+ * four 2x samples of source pixel (x, y), each true for ink, for every pixel
+ * that has ink in its 3x3 neighbourhood. Everywhere else the four are paper.
+ *
+ * At exactly 2x every sample sits at -0.25 / +0.25 of a source pixel, so the
+ * weights are the constants 0.25 / 0.75 (vertical pass first) and a sample only
+ * reads those nine values. When all are >= thr (an integer) the sample is too:
+ * thr/4 and 3thr/4 are exact, and rounding is monotonic.
+ */
+function upsampleNearInk(fg, w, h, thr, emit) {
+    const near = new Uint8Array(w + 2);          // near[x + 1]: ink in column x of the three rows
+    for (let y = 0; y < h; y++) {
+        const a = Math.max(0, y - 1) * w, c = y * w, b = Math.min(h - 1, y + 1) * w;
+        let any = 0;
+        for (let x = 0; x < w; x++) {
+            any |= near[x + 1] = fg[a + x] < thr | fg[c + x] < thr | fg[b + x] < thr;
+        }
+        if (!any) continue;
+        for (let x = 0; x < w; x++) {
+            if (!(near[x] | near[x + 1] | near[x + 2])) continue;
+            const l = Math.max(0, x - 1), r = Math.min(w - 1, x + 1);
+            const cl = fg[c + l] * 0.75, cx = fg[c + x] * 0.75, cr = fg[c + r] * 0.75;
+            const al = fg[a + l] * 0.25 + cl, ax = fg[a + x] * 0.25 + cx, ar = fg[a + r] * 0.25 + cr;
+            const bl = cl + fg[b + l] * 0.25, bx = cx + fg[b + x] * 0.25, br = cr + fg[b + r] * 0.25;
+            emit(x, y, al * 0.25 + ax * 0.75 < thr, ax * 0.75 + ar * 0.25 < thr,
+                bl * 0.25 + bx * 0.75 < thr, bx * 0.75 + br * 0.25 < thr);
+        }
     }
 }
 
 /**
- * Turn 8-connected ink components (fg < thr) smaller than minArea into paper
- * (255), in place. Union-find over runs: each horizontal run of ink is one
- * node, joined to the runs of the row above that touch it (8-connectivity:
+ * Turn 8-connected ink components (fg < thr) smaller than o.despeckle into paper
+ * (255), in place. The automatic rule (o.autoSpecks) spares those that look
+ * printed: dark ones (a pixel under FAINT * thr — sensor grain stays close to
+ * the threshold), then those within o.size / 6 of a kept component (the dot of
+ * an i, a comma, an accent).
+ *
+ * Union-find over runs: each horizontal run of ink is one node, joined to the runs of the row above that touch it (8-connectivity:
  * overlapping once widened by a pixel); a root holds its component's size as
  * a negative number. Components are unique, so the result is the same as any
  * other labelling — a run per node just makes far fewer unions than a pixel
  * per node. Works on any numeric array (the CPU's Float64Array, the GPU's
  * Float32Array).
  */
-function despeckle(fg, w, h, thr, minArea) {
+function despeckle(fg, w, h, thr, o) {
+    const minArea = o.despeckle, dark = o.autoSpecks ? FAINT * thr : 0;
     const parent = new Int32Array(w * h);   // at a run's first pixel: parent run, or -size
     const find = i => {
         while (parent[i] >= 0) {
@@ -141,7 +173,7 @@ function despeckle(fg, w, h, thr, minArea) {
         let ra = find(a), rb = find(b);
         if (ra === rb) return;
         if (parent[ra] > parent[rb]) [ra, rb] = [rb, ra];   // ra = larger
-        parent[ra] += parent[rb];
+        parent[ra] = Math.max(-0x40000000, parent[ra] + parent[rb]);   // capped: stays an int32
         parent[rb] = ra;
     };
     let above = { start: new Int32Array(w), end: new Int32Array(w), n: 0 };
@@ -152,8 +184,9 @@ function despeckle(fg, w, h, thr, minArea) {
         for (let x = 0, k = 0; x < w;) {
             if (fg[base + x] >= thr) { x++; continue; }
             const s = x;
-            while (x < w && fg[base + x] < thr) x++;
-            parent[base + s] = s - x;                       // a run of x - s pixels
+            let kept = 0;                                   // a dark run counts for the whole area
+            for (; x < w && fg[base + x] < thr; x++) if (fg[base + x] < dark) kept = minArea;
+            parent[base + s] = -Math.max(x - s, kept);      // a run of x - s pixels
             row.start[row.n] = s;
             row.end[row.n++] = x;
             while (k < above.n && above.end[k] < s) k++;    // ends left of column s - 1
@@ -163,15 +196,27 @@ function despeckle(fg, w, h, thr, minArea) {
         }
         [above, row] = [row, above];
     }
-    for (let y = 0; y < h; y++) {
-        const base = y * w;
-        for (let x = 0; x < w;) {
-            if (fg[base + x] >= thr) { x++; continue; }
-            const s = x;
-            while (x < w && fg[base + x] < thr) x++;
-            if (-parent[find(base + s)] < minArea) fg.fill(255, base + s, base + x);
+    const isSpeck = i => -parent[find(i)] < minArea;
+    /** Calls fn(from, to) for each ink run, in index order. */
+    const eachRun = fn => {
+        for (let y = 0; y < h; y++) {
+            for (let i = y * w, end = i + w; i < end;) {
+                if (fg[i] >= thr) { i++; continue; }
+                const s = i;
+                while (i < end && fg[i] < thr) i++;
+                fn(s, i);
+            }
         }
+    };
+    if (o.autoSpecks) {
+        const kept = new Uint8Array(w * h);
+        eachRun((s, e) => { if (!isSpeck(s)) kept.fill(1, s, e); });
+        const near = ZigZag.boxSum(kept, w, h, Math.floor(o.size / 6));
+        eachRun((s, e) => {
+            for (let i = s; i < e; i++) if (near[i] > 0) { parent[find(s)] = -minArea; break; }
+        });
     }
+    eachRun((s, e) => { if (isSpeck(s)) fg.fill(255, s, e); });
 }
 
 class ZigZag {
@@ -258,18 +303,21 @@ class ZigZag {
         const mh = Math.floor(h * marginPercent / 100);
         for (let y = Math.max(mh, y0); y < Math.min(h - mh, y1); y++) {
             for (let x = mw, i = (y - y0) * w + mw; x < w - mw; x++, i++) {
-                hist[Math.min(255, Math.max(0, Math.trunc(values[i])))]++;
+                hist[values[i] | 0]++;                       // 0..255: truncated, never clamped
             }
         }
         return hist;
     }
 
-    /** Standard Otsu, first-maximum tie-break, capped at OTSU_CAP. */
+    /** Standard Otsu, first maximum, capped at OTSU_CAP. Empty levels after the
+     *  maximum give the same variance: the threshold is the middle of that gap,
+     *  so a clean two-level page (pure black on pure white) is cut between its
+     *  levels. */
     static otsu(hist) {
         let total = 0, sum = 0;
         for (let i = 0; i < 256; i++) { total += hist[i]; sum += i * hist[i]; }
         if (total === 0) return 127;
-        let sumB = 0, wB = 0, maxVar = -1, thr = 127;
+        let sumB = 0, wB = 0, maxVar = -1, thr = 127, end = 127;
         for (let t = 0; t < 256; t++) {
             wB += hist[t];
             if (wB === 0) continue;
@@ -279,53 +327,33 @@ class ZigZag {
             const mB = sumB / wB;
             const mF = (sum - sumB) / wF;
             const v = wB * wF * (mB - mF) * (mB - mF);
-            if (v > maxVar) { maxVar = v; thr = t; }
+            if (v > maxVar) { maxVar = v; thr = end = t; }
+            else if (hist[t] === 0 && end === t - 1) end = t;
         }
-        return Math.min(OTSU_CAP, thr);
+        return Math.min(OTSU_CAP, (thr + end) >> 1);
     }
 
-    /** Center-aligned 2x bilinear upsampling fused with thresholding. At
-     *  exactly 2x every output sample sits at -0.25 / +0.25 of a source pixel,
-     *  so each source row yields two output rows from constant 0.25 / 0.75
-     *  weights — the same samples as #coverage, written as pixels instead of
-     *  being counted. Pixels are stored as 32-bit words. */
-    static #upsampleBinarize(src, w, h, thr) {
+    /** Binary output at 2x, stored as 32-bit words. */
+    static #upsampleBinarize(fg, w, h, thr) {
         const W = w * 2;
-        const out = new Uint8ClampedArray(W * h * 2 * 4);
-        const px = new Uint32Array(out.buffer);
-        const rowA = new Float64Array(w), rowB = new Float64Array(w);
-        for (let y = 0; y < h; y++) {
-            verticalRows(src, w, h, y, rowA, rowB);
-            const oa = 2 * y * W, ob = oa + W;
-            for (let x = 0; x < w; x++) {
-                const xa = Math.max(0, x - 1), xb = Math.min(w - 1, x + 1);
-                px[oa + 2 * x]     = (rowA[xa] * 0.25 + rowA[x] * 0.75) >= thr ? WHITE : BLACK;
-                px[oa + 2 * x + 1] = (rowA[x] * 0.75 + rowA[xb] * 0.25) >= thr ? WHITE : BLACK;
-                px[ob + 2 * x]     = (rowB[xa] * 0.25 + rowB[x] * 0.75) >= thr ? WHITE : BLACK;
-                px[ob + 2 * x + 1] = (rowB[x] * 0.75 + rowB[xb] * 0.25) >= thr ? WHITE : BLACK;
-            }
-        }
-        return out;
+        const px = new Uint32Array(W * h * 2).fill(WHITE);
+        upsampleNearInk(fg, w, h, thr, (x, y, tl, tr, bl, br) => {
+            const o = 2 * (y * W + x);
+            if (tl) px[o] = BLACK;
+            if (tr) px[o + 1] = BLACK;
+            if (bl) px[o + W] = BLACK;
+            if (br) px[o + W + 1] = BLACK;
+        });
+        return new Uint8ClampedArray(px.buffer);
     }
 
-    /** Antialiased cleanup coverage: threshold the 2x-upsampled foreground and
-     *  average each 2x2 block back to 1x -> white coverage in {0,.25,.5,.75,1}.
-     *  Same center-aligned bilinear samples as #upsampleBinarize, never
-     *  materializing the 2x image. */
-    static #coverage(src, w, h, thr) {
-        const cov = new Float64Array(w * h);
-        const rowA = new Float64Array(w), rowB = new Float64Array(w);
-        for (let y = 0; y < h; y++) {
-            verticalRows(src, w, h, y, rowA, rowB);
-            for (let x = 0; x < w; x++) {
-                const xa = Math.max(0, x - 1), xb = Math.min(w - 1, x + 1);
-                const tl = (rowA[xa] * 0.25 + rowA[x] * 0.75) >= thr ? 1 : 0;
-                const tr = (rowA[x] * 0.75 + rowA[xb] * 0.25) >= thr ? 1 : 0;
-                const bl = (rowB[xa] * 0.25 + rowB[x] * 0.75) >= thr ? 1 : 0;
-                const br = (rowB[x] * 0.75 + rowB[xb] * 0.25) >= thr ? 1 : 0;
-                cov[y * w + x] = (tl + tr + bl + br) * 0.25;
-            }
-        }
+    /** Antialiased cleanup coverage: the 2x binary output averaged back to 1x,
+     *  2x2 block by block -> white coverage in {0,.25,.5,.75,1}. */
+    static #coverage(fg, w, h, thr) {
+        const cov = new Float64Array(w * h).fill(1);
+        upsampleNearInk(fg, w, h, thr, (x, y, tl, tr, bl, br) => {
+            cov[y * w + x] = (4 - tl - tr - bl - br) * 0.25;
+        });
         return cov;
     }
 
@@ -336,12 +364,15 @@ class ZigZag {
      * opts: { mode: 'binary'|'gray'|'color', size, weight, upsample,
      *         thresholdOffset, despeckle, gamma }  — size null/'auto' (default) =
      *         automatic; offset shifts the auto Otsu threshold; despeckle 0
-     *         (default) keeps every ink speck, 'auto' uses autoDespeckle; gamma
+     *         (default) keeps every ink speck, 'auto' removes the faint, isolated ones; gamma
      *         null (default: 1.5 in gray, 1 in color) — above 1 the ink darker (gammaCurve)
      * Returns { data: Uint8ClampedArray (RGBA), width, height, info }.
      */
     static process(imageData, opts = {}) {
         const { width: w, height: h, data: rgba } = imageData;
+        if (rgba.length !== w * h * 4) {
+            throw new RangeError(`expected RGBA bytes (${w * h * 4} for ${w}x${h}), got ${rgba.length}`);
+        }
         const o = resolveOptions(opts, w, h);
         const fg = ZigZag.foreground(rgba, w, h, o.size, o.weight);
         return ZigZag.finish(fg, ZigZag.histogram(fg, w, h, 10), rgba, w, h, o);
@@ -386,10 +417,9 @@ class ZigZag {
         const sumBg = ZigZag.boxSum(maskVal, w, sh, r);
         const fg = new Float64Array((y1 - y0) * w);
         for (let i = (y0 - top) * w, j = 0; j < fg.length; i++, j++) {
-            const cnt = cntBg[i];
-            const meanBg = cnt > 0 ? sumBg[i] / cnt : 0;
-            const v = gray[i];
-            fg[j] = (v >= meanBg || cnt === 0) ? 255 : Math.min(255, v * 256 / Math.max(1, meanBg));
+            const cnt = cntBg[i], sum = sumBg[i], v = gray[i];
+            // v >= sum / cnt, in integers (cnt 0 included: 0 >= 0), so paper costs no division
+            fg[j] = v * cnt >= sum ? 255 : Math.min(255, v * 256 / Math.max(1, sum / cnt));
         }
         return fg;
     }
@@ -414,7 +444,7 @@ class ZigZag {
         // Despeckle: ink components smaller than the area become paper. Done on
         // the 1x foreground, before any output: a removed speck's neighbours are
         // all paper, so every 2x sample around it is paper too, in every mode.
-        if (o.despeckle > 1) despeckle(fg, w, h, thr, o.despeckle);
+        if (o.despeckle > 1) despeckle(fg, w, h, thr, o);
 
         if (o.mode === 'gray' || o.mode === 'color') {
             // antialiased background cleanup: blend toward white with the 2x2

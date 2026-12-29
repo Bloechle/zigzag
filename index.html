@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <html lang="en">
 <head>
     <meta charset="UTF-8">
@@ -6,7 +7,10 @@
     <meta name="description" content="Clean up document photos: remove shadows and uneven lighting, entirely in your browser. ZigZag — ACM DocEng'24.">
     <meta property="og:title" content="ZigZag — Document Image Binarizer">
     <meta property="og:description" content="Remove shadows and uneven lighting from document photos. 100% in-browser, nothing leaves your device.">
-    <meta property="og:image" content="https://bloechle.github.io/zigzag/assets/zigzag-logo.png">
+    <meta property="og:image" content="https://bloechle.github.io/zigzag/assets/before-after.jpg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="Three photographed pages in shadow, cleaned to black on white">
     <meta property="og:url" content="https://bloechle.github.io/zigzag/">
     <meta property="og:type" content="website">
     <meta name="twitter:card" content="summary_large_image">
@@ -27,6 +31,7 @@
             --bg-hover:    #252528;
             --border:      #2a2a2e;
             --text:        #e4e4e7;
+            --control:     #71717a;   /* slider tracks, switches: 3:1 on the sheet */
             --dim:         #a1a1aa;
             --muted:       #84848e;   /* 4.5:1 on the sheet too (WCAG AA) */
             --accent:      #005393;   /* corporate blue — fills */
@@ -60,14 +65,14 @@
         /* ═══ LANDING ═══ */
         #landing {
             position: fixed; inset: 0; z-index: 50;
-            display: flex; align-items: center; justify-content: center;
+            display: flex; overflow-y: auto;
             padding: 24px; padding-top: calc(24px + var(--safe-t)); padding-bottom: calc(24px + var(--safe-b));
             background:
                 radial-gradient(60% 40% at 50% 0%, rgba(77, 163, 221, .08), transparent 70%),
                 var(--bg);
         }
-        .landing-content { width: 100%; max-width: 340px; text-align: center; }
-        .landing-content img { width: 84px; height: 84px; margin-bottom: 18px; }
+        .landing-content { width: 100%; max-width: 340px; margin: auto; text-align: center; }
+        .landing-logo { width: 84px; height: 84px; margin-bottom: 18px; }
         .landing-content h1 { font-size: 2rem; font-weight: 700; letter-spacing: -.02em; }
         .landing-sub { color: var(--dim); margin: 2px 0 10px; }
         .landing-desc { color: var(--muted); font-size: .85rem; line-height: 1.55; margin-bottom: 28px; }
@@ -89,8 +94,12 @@
         body.busy, body.busy * { cursor: progress !important; }
 
         .landing-hint { color: var(--muted); font-size: .78rem; }
-        .link-btn { color: var(--accent-soft); font-size: inherit; text-decoration: underline; text-underline-offset: 2px; }
-        .link-btn:disabled { opacity: .5; }
+        .examples { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-top: 10px; }
+        .examples button { border-radius: 8px; transition: transform .15s var(--ease); }
+        .examples button:active { transform: scale(.94); }
+        .examples button:disabled { opacity: .5; }
+        .examples img { display: block; width: 100%; height: auto; aspect-ratio: 1; margin: 0; border-radius: 8px; border: 1px solid var(--border); }
+        @media (hover: hover) { .examples button:hover:not(:disabled) img { border-color: var(--accent-soft); } }
         #gpuStatus { margin-top: 8px; font-size: .72rem; color: var(--muted); min-height: 1.2em; }
         #gpuStatus.on { color: var(--ok); }
         .landing-credits {
@@ -215,7 +224,7 @@
         .sheet-backdrop { position: absolute; inset: 0; }   /* click-to-close, no dimming: live preview stays visible */
         .sheet-panel {
             position: absolute; left: 0; right: 0; bottom: 0;
-            max-width: 560px; margin-inline: auto;
+            max-width: 560px; margin-inline: auto; max-height: 100%; overflow-y: auto;
             background: var(--bg-elevated); border-radius: 18px 18px 0 0;
             border-top: 1px solid var(--border);
             padding: 8px 20px calc(22px + var(--safe-b));
@@ -245,7 +254,7 @@
             .sheet-panel {
                 pointer-events: auto;
                 left: auto; right: 16px; bottom: auto; top: calc(16px + var(--safe-t));
-                width: 340px; padding: 16px 20px 6px;
+                width: 340px; max-height: calc(100% - 32px); padding: 16px 20px 6px;
                 border: 1px solid var(--border); border-radius: 16px;
                 box-shadow: 0 16px 48px rgba(0, 0, 0, .5);
             }
@@ -262,24 +271,24 @@
         }
         #sheet.hints .param-hint { display: block; }
 
-        input[type=range] { -webkit-appearance: none; appearance: none; height: 4px; border-radius: 2px; background: var(--border); outline: none; }
+        input[type=range] { -webkit-appearance: none; appearance: none; height: 4px; border-radius: 2px; background: var(--control); }
         input[type=range]::-webkit-slider-thumb {
             -webkit-appearance: none; appearance: none; width: 22px; height: 22px; border-radius: 50%;
-            background: var(--accent); border: none; cursor: pointer;
+            background: var(--accent-soft); border: none; cursor: pointer;
         }
-        input[type=range]::-moz-range-thumb { width: 22px; height: 22px; border-radius: 50%; background: var(--accent); border: none; }
+        input[type=range]::-moz-range-thumb { width: 22px; height: 22px; border-radius: 50%; background: var(--accent-soft); border: none; }
 
         /* on/off switch, built on a checkbox so keyboard and screen readers get it for free */
         .switch {
             -webkit-appearance: none; appearance: none; justify-self: start; cursor: pointer;
-            width: 38px; height: 22px; border-radius: 11px; background: var(--border);
+            width: 38px; height: 22px; border-radius: 11px; background: var(--control);
             position: relative; transition: background .15s;
         }
         .switch::after {
             content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px;
             border-radius: 50%; background: var(--text); transition: transform .15s var(--ease);
         }
-        .switch:checked { background: var(--accent); }
+        .switch:checked { background: var(--accent-soft); }
         .switch:checked::after { transform: translateX(16px); }
 
         /* ═══ DROP OVERLAY (desktop) ═══ */
@@ -295,7 +304,7 @@
 <!-- ═══ LANDING ═══ -->
 <main id="landing">
     <div class="landing-content">
-        <img src="assets/zigzag-logo.png" alt="ZigZag">
+        <img class="landing-logo" src="assets/zigzag-logo.png" alt="">
         <h1>ZigZag</h1>
         <p class="landing-sub">Clean up document photos</p>
         <p class="landing-desc">Remove shadows and uneven lighting instantly. 100% private — nothing leaves your device.</p>
@@ -309,7 +318,15 @@
                 Choose an image
             </button>
         </div>
-        <p class="landing-hint">or drop / paste an image · <button id="btnExample" class="link-btn">try an example</button></p>
+        <p class="landing-hint">or drop / paste one · or try an example:</p>
+        <div id="examples" class="examples" role="group" aria-label="Examples">
+            <button data-example="01_letter" title="A letter in a shadow"><img src="assets/examples/01_letter.jpg" alt="A letter in a shadow"></button>
+            <button data-example="02_timetable" title="A timetable"><img src="assets/examples/02_timetable.jpg" alt="A timetable"></button>
+            <button data-example="03_manual" title="Faint print"><img src="assets/examples/03_manual.jpg" alt="Faint print"></button>
+            <button data-example="04_form" title="A filled-in form"><img src="assets/examples/04_form.jpg" alt="A filled-in form"></button>
+            <button data-example="05_study" title="Highlighter and a stamp"><img src="assets/examples/05_study.jpg" alt="Highlighter and a stamp"></button>
+            <button data-example="06_poster" title="A notice under a flash"><img src="assets/examples/06_poster.jpg" alt="A notice under a flash"></button>
+        </div>
         <div id="gpuStatus" role="status"></div>
         <div class="landing-credits">
             <a href="https://github.com/Bloechle/zigzag" target="_blank" rel="noopener">GitHub</a>
@@ -415,8 +432,8 @@
                 <input type="checkbox" id="swSpecks" class="switch" role="switch"
                        title="Remove isolated specks of noise.">
                 <span id="valSpecks" class="param-val">Off</span>
-                <p class="param-hint">Removes tiny isolated dots — the grain of a dark or noisy photo. Off by
-                   default: on small print it also takes the dots of i and j and fine punctuation.</p>
+                <p class="param-hint">Removes the grain of a dark or noisy photo: tiny, faint, isolated specks.
+                   Dots and punctuation next to the text are kept.</p>
             </div>
         </div>
     </div>
@@ -441,7 +458,7 @@
     const el = {};
     ['landing', 'app', 'viewport', 'compareWrap', 'compareClip', 'compareLine',
      'canvasOriginal', 'canvasResult', 'infoBadge', 'spinner', 'gpuStatus',
-     'btnCamera', 'btnGallery', 'btnExample',
+     'btnCamera', 'btnGallery', 'examples',
      'btnNew', 'btnRotate', 'btnTune', 'btnShare', 'btnSave',
      'modeRow', 'sheet', 'sheetBackdrop', 'sheetPanel', 'btnReset', 'btnCloseSheet',
      'slSize', 'slWeight', 'slThr', 'valSize', 'valWeight', 'valThr', 'btnHints',
@@ -485,6 +502,7 @@
     // tighter budget than the GPU (whose ceiling is a device limit).
     const CPU_MAX_PIXELS = 4_000_000;
     const GPU_MAX_PIXELS = 12_000_000;
+    const EXAMPLE = ' (example).jpg';     // the name an example opens under
     const SPINNER_DELAY = 200;       // ms: quicker runs swap the result without a flash
 
     let gpu = null;                  // WebGPU accelerator, null => CPU (set once gpuReady settles)
@@ -612,6 +630,7 @@
     async function setSource(image) {
         await idle();
         srcImage = image;
+        el.btnSave.disabled = el.btnShare.disabled = true;   // until its own result is shown
         allowUpsample = true;     // a previous oversized image must not stick at 1x
         if (gpu) {
             try { await gpu.uploadImage(image); } catch { dropGpu(); }
@@ -635,6 +654,7 @@
 
         el.landing.classList.add('hidden');
         el.app.classList.remove('hidden');
+        if (!history.state?.open) history.pushState({ open: true }, '');   // Back closes the image
         el.btnRotate.disabled = false;
         fitCanvases();
         run();
@@ -663,30 +683,35 @@
     async function loadBlob(blob, name) {
         await gpuReady;
         const budget = gpu ? Math.min(gpu.maxPixels, GPU_MAX_PIXELS) : CPU_MAX_PIXELS;
-        srcName = (name || 'document').replace(/\.[^/.]+$/, '');
         const bmp = await createImageBitmap(blob, { imageOrientation: 'from-image' });
-        origSize = (bmp.width * bmp.height > budget) ? [bmp.width, bmp.height] : null;
+        const from = (bmp.width * bmp.height > budget) ? [bmp.width, bmp.height] : null;
         const image = await toImageData(bmp, budget);
         bmp.close();
+        await idle();
+        srcName = (name || 'document').replace(/\.[^/.]+$/, '');
+        origSize = from;
         await setSource(image);
     }
 
     /** Open an image with feedback: decoding a large photo takes a moment, so the
      *  landing page says so and its buttons wait. getBlob may fetch. */
     async function openImage(getBlob, name) {
+        if (document.body.classList.contains('busy')) return;     // one at a time
         document.body.classList.add('busy');
         el.gpuStatus.textContent = 'Opening…';
         el.gpuStatus.classList.remove('on');
-        for (const b of [el.btnCamera, el.btnGallery, el.btnExample]) b.disabled = true;
+        const buttons = el.landing.querySelectorAll('button');
+        for (const b of buttons) b.disabled = true;
         try {
             await loadBlob(await getBlob(), name);
             setGpuStatus();
         } catch {
             setGpuStatus();
-            notify(`Could not open “${name}”`);
+            notify(navigator.onLine === false && name.endsWith(EXAMPLE)
+                ? 'This example needs a connection the first time' : `Could not open “${name}” — try a JPEG or PNG`);
         } finally {
             document.body.classList.remove('busy');
-            for (const b of [el.btnCamera, el.btnGallery, el.btnExample]) b.disabled = false;
+            for (const b of buttons) b.disabled = false;
         }
     }
 
@@ -698,16 +723,21 @@
 
     /** Rotate the source 90° clockwise, keeping the current parameters
      *  (setSource waits for a run in flight). */
-    async function rotate() {
+    let turning = Promise.resolve();                 // quick presses add up, one after the other
+    const rotate = () => turning = turning.then(turn).catch(() => notify('Could not rotate'));
+    async function turn() {
+        await idle();
         if (!srcImage) return;
         const { width: w, height: h } = srcImage;
         const c = document.createElement('canvas');
         c.width = h; c.height = w;
         const ctx = c.getContext('2d', { willReadFrequently: true });
         ctx.setTransform(0, 1, -1, 0, h, 0);   // (x, y) -> (h - y, x)
-        const bmp = await createImageBitmap(srcImage);
+        const before = srcImage;
+        const bmp = await createImageBitmap(before);
         ctx.drawImage(bmp, 0, 0);
         bmp.close();
+        if (srcImage !== before) return;                  // New, or another image, meanwhile
         if (origSize) origSize = [origSize[1], origSize[0]];
         await setSource(ctx.getImageData(0, 0, h, w));
     }
@@ -814,7 +844,7 @@
         const ds = origSize ? ` · from ${origSize[0]}×${origSize[1]}` : '';
         const up = res.width !== image.width ? ' · 2×' : '';
         const sz = i.autoSize ? `size ${i.size} (auto)` : `size ${i.size}`;
-        const wt = (i.weight !== 90 ? ` · w ${i.weight}` : '') + (i.despeckle > 0 ? ` · specks < ${i.despeckle} px removed` : '');
+        const wt = (i.weight !== 90 ? ` · w ${i.weight}` : '') + (i.despeckle > 0 ? ` · specks < ${i.despeckle} px` : '');
         const ot = i.threshold !== i.otsu ? ` · thr ${i.threshold} (otsu ${i.otsu})` : ` · otsu ${i.otsu}`;
         clearTimeout(badgeTimer);
         lastBadge = [`${image.width}×${image.height}${up} · ${backend} ${ms.toFixed(0)} ms`,
@@ -974,11 +1004,15 @@
         input.addEventListener('change', () => { loadFile(input.files[0]); input.value = ''; });
     }
 
-    el.btnExample.addEventListener('click', () => openImage(async () => {
-        const r = await fetch('examples/01_letter.jpg');
-        if (!r.ok) throw new Error(r.status);
-        return r.blob();
-    }, 'example.jpg'));
+    el.examples.addEventListener('click', e => {
+        const name = e.target.closest('button')?.dataset.example;
+        if (!name) return;
+        openImage(async () => {
+            const r = await fetch(`examples/${name}.jpg`);
+            if (!r.ok) throw new Error(r.status);
+            return r.blob();
+        }, name + EXAMPLE);
+    });
 
     // ── modes & parameters ──
     function setMode(m, rerun = true) {
@@ -1004,11 +1038,18 @@
         el[s].setAttribute('aria-valuetext', text);   // the slider holds an index
     }
 
+    function applySliders() {
+        clearTimeout(debounceId);
+        debounceId = 0;
+        savePrefs();
+        run();
+    }
+
     SLIDERS.forEach(([s, v]) => {
         el[s].addEventListener('input', () => {
             showSlider(s, v);
             clearTimeout(debounceId);
-            debounceId = setTimeout(() => { savePrefs(); run(); }, 150);
+            debounceId = setTimeout(applySliders, 150);
         });
     });
 
@@ -1103,7 +1144,8 @@
     el.sheetPanel.addEventListener('pointercancel', endSheetDrag);
 
     // ── output ──
-    el.btnNew.addEventListener('click', () => {
+    /** Back to the landing page: New, or the browser's Back. */
+    function closeImage() {
         if (updateReady) return location.reload();   // a new version is waiting: take it now
         srcImage = null;                         // a run in flight drops its result
         origSize = null;
@@ -1123,15 +1165,27 @@
         el.btnRotate.disabled = true;
         el.app.classList.add('hidden');
         el.landing.classList.remove('hidden');
+    }
+    el.btnNew.addEventListener('click', () => {
+        closeImage();
+        if (history.state?.open) history.back();
     });
+    addEventListener('popstate', () => { if (srcImage && !history.state?.open) closeImage(); });
 
-    const exportBlob = fn => el.canvasResult.toBlob(
-        b => b ? fn(b) : notify('Export failed'), 'image/png');
+    /** fn(blob, name) with the result of the image and settings on screen at the
+     *  click: a slider just moved, a rotation or a run in flight come first. */
+    const exportBlob = async fn => {
+        const name = `${srcName}_ZZ.png`;
+        if (debounceId) applySliders();
+        await turning;
+        await idle();
+        if (srcImage) el.canvasResult.toBlob(b => b ? fn(b, name) : notify('Export failed'), 'image/png');
+    };
 
-    el.btnSave.addEventListener('click', () => exportBlob(blob => {
+    el.btnSave.addEventListener('click', () => exportBlob((blob, name) => {
         const a = document.createElement('a');
         a.href = URL.createObjectURL(blob);
-        a.download = `${srcName}_ZZ.png`;
+        a.download = name;
         a.click();
         setTimeout(() => URL.revokeObjectURL(a.href), 1000);   // Safari/Firefox read it async
     }));
@@ -1143,8 +1197,7 @@
     el.btnShare.querySelector(canShare ? '.icon-copy' : '.icon-share').classList.add('hidden');
     if (!canShare && !window.ClipboardItem) el.btnShare.classList.add('hidden');
 
-    el.btnShare.addEventListener('click', () => exportBlob(async blob => {
-        const name = `${srcName}_ZZ.png`;
+    el.btnShare.addEventListener('click', () => exportBlob(async (blob, name) => {
         if (canShare) {
             try {
                 await navigator.share({ files: [new File([blob], name, { type: 'image/png' })] });
@@ -1168,6 +1221,7 @@
         if (e.metaKey || e.ctrlKey || e.altKey) return;
         if (e.key === 'Escape' && sheetOpen) { showSheet(false); e.preventDefault(); return; }
         if (e.target.closest('input')) return;           // a focused slider owns its keys
+        if (e.key === ' ' && e.target.closest('button, a')) return;   // Space presses the focused button
         if (el.app.classList.contains('hidden') || !srcImage) return;
         if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
             comparePos = Math.max(0.02, Math.min(0.98,
