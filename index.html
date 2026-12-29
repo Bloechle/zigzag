@@ -632,12 +632,12 @@ const page = ZigZag.process(imageData);</pre></div>
     // each example opens with the settings that bring its output closest to the page as it was
     // printed: the hairlines of the tables and the boxes of the form need more ink than the default
     const EXAMPLE_SETTINGS = {
-        '01_letter': { thr: 30 },
-        '02_timetable': { weight: 80, thr: 40 },
-        '03_manual': { mode: 'binary', specks: true },
-        '04_form': { weight: 80, thr: 10 },
-        '05_study': { thr: 20 },
-        '06_poster': { thr: 40 },
+        '01_letter': { thr: 50 },
+        '02_timetable': { thr: 50 },
+        '03_manual': { mode: 'binary', specks: true },       // too pale to read in color
+        '04_form': { thr: 40 },
+        '05_study': { thr: 50 },
+        '06_poster': { thr: 50 },
     };
     const SPINNER_DELAY = 200;       // ms: quicker runs swap the result without a flash
 
@@ -1176,7 +1176,7 @@ const page = ZigZag.process(imageData);</pre></div>
                 + 'goes, the ink stays, down to the small print. 12.50 or 1250?',
             stamp: ['COLORS', 'STAY'],
         },
-        onFrame: (ms, w, h) => { $('liveStatus').textContent = `This page, cleaned again: ${ms.toFixed(0)} ms`; },
+        onFrame: ms => { $('liveStatus').textContent = `This page, cleaned again: ${ms.toFixed(0)} ms`; },
     });
     // it runs only where it can be seen: not behind an open image, nor scrolled away
     const demoParts = new Set();

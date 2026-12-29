@@ -4,18 +4,20 @@
  *
  * A printed page is drawn, lit unevenly, and the shadow of a hand taking
  * its photo is laid over it where the pointer is. That "photo" goes through ZigZag
- * (this repository's CPU port, in its worker) for every frame: nothing is
- * prepared in advance. The photo shows on the left of the line, the output on the
+ * for every frame, on the graphics card where there is WebGPU, else through the CPU
+ * port in its worker: nothing is prepared in advance. The page is as sharp as the
+ * screen when the machine keeps up, coarser when it does not. The photo shows on the left of the line, the output on the
  * right (its background removed, its colors kept), both painted from the same frame.
  */
 
 import { ZigZag, autoSize } from './zigzag.js';
+import { ZigZagGPU } from './zigzag-gpu.js';
 
-const BUDGETS = [420_000, 700_000, 1_000_000];   // pixels per frame; the next one when frames come fast
-const FAST = 26;                 // ms
+const BUDGETS = [0.42e6, 0.7e6, 1.1e6, 1.7e6, 2.6e6, 3.8e6];     // pixels per frame
+const SMOOTH = 60, SLOW = 90;    // ms a frame: more pixels while they fit in the first, fewer past the second
 const FACE = 'Besley, Georgia, serif';
 const PAPER = '#f1eee7', INK = '#56555b';           // a photo's ink is a gray, never black
-const LOOK = { mode: 'color', gamma: 1.6 };             // the gray ink of a photo, brought back to dark
+const LOOK = { mode: 'color', gamma: 1.6 };     // the gray ink of a photo, brought back to dark
 const PEN = '#4660b8', STAMP = '#c4524c';
 
 /** Deterministic noise: the page has the same grain on every visit. */
@@ -156,7 +158,7 @@ function printPage(w, h, s, { headline, lead, print, stamp }) {
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 0.25;                               // soft focus: the page over itself, half a pixel off
-    ctx.drawImage(c, 0.6, 0.6);
+    ctx.drawImage(c, 0.6 * Math.max(1, s), 0.6 * Math.max(1, s));
     ctx.globalAlpha = 1;
 
     const W = c.width, H = c.height, rnd = random(7), toner = clouds(rnd, 40), fibres = clouds(rnd, 150);
@@ -235,40 +237,76 @@ function castShadow(shape, near, far, keep) {
 /**
  * Runs the demo in root (an element holding canvases .photo and .clean).
  * steps: { photo, paper, light, result } canvases explaining the method on a
- * crop of the current frame. onFrame(ms, w, h) reports each frame.
+ * crop of the current frame. onFrame(ms) reports each frame.
  * Returns { play(on) }.
  */
 export function startLanding({ root, text, steps, onFrame }) {
     const photo = root.querySelector('.photo'), clean = root.querySelector('.clean');
     const photoCtx = photo.getContext('2d', { willReadFrequently: true });
-    const cleanCtx = clean.getContext('2d', { willReadFrequently: true });
+    const cleanCtx = clean.getContext('2d');
     const still = matchMedia('(prefers-reduced-motion: reduce)');
     const hand = handShape();
     const lampShadow = castShadow(hand, 2, 6, [0.57, 0.585, 0.62]);      // the lamp's, bluish
     const dayShadow = castShadow(hand, 6, 10, [0.78, 0.77, 0.75]);      // the window's, wider and faint
     let page = null, w = 0, h = 0;                        // the hero, in CSS pixels
     let target = null, at = null, touched = -1e9;         // the shadow: wanted, current (0-1), last moved by hand
-    let playing = false, busy = false, sent = 0, frame = null, id = 0, drawn = '';
-    let level = 0, quick = 0;                             // in BUDGETS; fast frames in a row
+    let playing = false, busy = false, frame = null, turn = 0, drawn = '', last = 0;
+    let level = still.matches ? 3 : 0, top = BUDGETS.length - 1;       // in BUDGETS; the highest this machine keeps up with
+    let scale = 1, frames = 0, spent = 0;                 // canvas pixels per CSS pixel; the frames timed at this level
     let size = 0;                                         // the window
 
-    let worker = null;
+    let gpu = null;
+    const gpuReady = (async () => {
+        if (!ZigZagGPU.isSupported()) return;
+        const g = new ZigZagGPU();
+        await g.init();
+        gpu = g;
+    })().catch(() => {});
+    function dropGpu() {
+        gpu?.destroy();
+        gpu = null;
+    }
+
+    let worker = null, answer = null;
     try {
         worker = new Worker(new URL('./zigzag-worker.js', import.meta.url), { type: 'module' });
-        worker.onmessage = ({ data }) => data.id === id && data.data ? paint(data) : (busy = false);
-        worker.onerror = () => { worker = null; busy = false; };
+        worker.onmessage = ({ data }) => answer(data.data ? data : null);
+        worker.onerror = () => { worker = null; answer?.(null); };
     } catch { /* inline below */ }
+
+    /** ZigZag's output for a photo: the graphics card first, the worker next, inline last. */
+    async function zigzag(image) {
+        const opts = { ...LOOK, size };
+        if (gpu) {
+            try {
+                await gpu.uploadImage(image);
+                return await gpu.process(opts);
+            } catch { dropGpu(); }
+        }
+        if (worker) {
+            const data = image.data.slice();
+            const res = await new Promise(resolve => {
+                answer = resolve;
+                worker.postMessage({ image: { data, width: image.width, height: image.height } }, [data.buffer]);
+                worker.postMessage({ id: turn, opts });
+            });
+            if (res) return res;
+        }
+        return ZigZag.process(image, opts);
+    }
+
+    const sharpest = () => Math.min(2, Math.max(1, devicePixelRatio));       // the screen's own pixels
 
     function layout() {
         w = root.clientWidth; h = root.clientHeight;
         if (!w || !h) return;
-        const s = Math.min(1.5, Math.sqrt(BUDGETS[level] / (w * h)));
-        page = printPage(w, h, s, text);
+        scale = Math.min(sharpest(), Math.sqrt(BUDGETS[level] / (w * h)));
+        page = printPage(w, h, scale, text);
         // letters this large have strokes wider than a page's: the window follows
-        size = Math.min(255, Math.round(1.4 * autoSize(page.width, page.height)));
+        size = Math.min(255, Math.round(1.2 * autoSize(page.width, page.height)));
         drawn = '';
-        id++;                                             // a frame of the former size is dropped
-        busy = false;
+        turn++;                                           // a frame of the former size is dropped
+        frames = spent = 0;
     }
 
     /** The photo: the lit page under the hand's two shadows. */
@@ -303,40 +341,63 @@ export function startLanding({ root, text, steps, onFrame }) {
             target = { x: 0.40 + 0.24 * Math.sin(t * 0.25), y: 0.44 + 0.16 * Math.sin(t * 0.37 + 1) };
         }
         target ??= { x: 0.36, y: 0.46 };
-        at = at ? { x: at.x + (target.x - at.x) * 0.14, y: at.y + (target.y - at.y) * 0.14 } : { ...target };
+        const ease = 1 - Math.exp(-Math.min(100, now - last) / 110);           // the same pace at any frame rate
+        last = now;
+        at = at ? { x: at.x + (target.x - at.x) * ease, y: at.y + (target.y - at.y) * ease } : { ...target };
         const key = `${(at.x * w).toFixed(0)} ${(at.y * h).toFixed(0)} ${explaining}`;
         if (key === drawn) return;                        // nothing moved
         drawn = key;
 
-        frame = expose();
         busy = true;
-        sent = performance.now();
-        if (worker) {
-            const data = frame.data.slice();
-            worker.postMessage({ image: { data, width: frame.width, height: frame.height } }, [data.buffer]);
-            worker.postMessage({ id: ++id, opts: { ...LOOK, size } });
-        } else {
-            paint(ZigZag.process(frame, { ...LOOK, size }));
-        }
+        clear().finally(() => {
+            busy = false;
+            if (!playing) release();
+        });
     }
 
-    function paint(res) {
+    /** One frame: exposed, cleaned, painted. */
+    async function clear() {
+        const mine = turn, start = performance.now();
+        frame = expose();
+        const sent = performance.now();
+        const res = await zigzag(frame);
+        if (mine !== turn) return;
         const ms = performance.now() - sent;
         if (clean.width !== res.width || clean.height !== res.height) { clean.width = res.width; clean.height = res.height; }
         cleanCtx.putImageData(new ImageData(res.data, res.width, res.height), 0, 0);
         photo.style.visibility = 'visible';
-        explain();
-        onFrame?.(ms, frame.width, frame.height);
-        busy = false;
-        quick = ms < FAST ? quick + 1 : 0;
-        if (quick > 12 && level < BUDGETS.length - 1 && page.width < 2 * w) { level++; quick = 0; layout(); }
+        explain(res.data);
+        onFrame?.(ms);
+        pace(performance.now() - start);
+    }
+
+    /** After a few frames: as many pixels as this machine keeps up with. */
+    function pace(ms) {
+        if (still.matches) return;                        // nothing moves by itself: sharp from the start
+        if (++frames > 2) spent += ms;                    // the first ones set things up
+        if (frames < 10) return;
+        const each = spent / (frames - 2), now = level;
+        frames = spent = 0;
+        if (each > SLOW) {
+            if (level > 0) top = --level;
+            else if (gpu) dropGpu();                      // a software one: the processor does better
+        } else if (scale < sharpest()) {
+            while (level < top && each * BUDGETS[level + 1] / BUDGETS[now] < SMOOTH) level++;
+        }
+        if (level !== now) layout();
+    }
+
+    function release() {
+        gpu?.destroy();                                   // its buffers; they come back with the next frame
+        worker?.postMessage({ image: null });
     }
 
     /** The method's steps on a crop of the frame around the headline's end. */
-    function explain() {
+    function explain(output) {
         if (!onScreen(steps.photo)) return;
         const W = frame.width, H = frame.height;
-        const cw = Math.min(W, 400), ch = Math.min(H, 300);
+        const k = Math.max(1, Math.min(1.5, scale));
+        const cw = Math.min(W, Math.round(400 * k)), ch = Math.min(H, Math.round(300 * k));
         const x0 = Math.round(Math.max(0, Math.min(W - cw, at.x * W - cw * 0.5)));
         const y0 = Math.round(Math.max(0, Math.min(H - ch, at.y * H - ch * 0.6)));
         const crop = photoCtx.getImageData(x0, y0, cw, ch), n = cw * ch;
@@ -360,8 +421,10 @@ export function startLanding({ root, text, steps, onFrame }) {
         show(steps.photo, i => same(gray[i]));
         show(steps.paper, i => paper[i] ? same(gray[i]) : [0, 83, 147]);
         show(steps.light, i => same(count[i] ? light[i] / count[i] : 0));
-        const out = cleanCtx.getImageData(x0, y0, cw, ch).data;
-        show(steps.result, i => out.subarray(i * 4, i * 4 + 3));
+        show(steps.result, i => {
+            const o = ((y0 + Math.floor(i / cw)) * W + x0 + i % cw) * 4;
+            return [output[o], output[o + 1], output[o + 2]];
+        });
     }
 
     root.addEventListener('pointermove', e => {
@@ -370,17 +433,16 @@ export function startLanding({ root, text, steps, onFrame }) {
         touched = performance.now();
     });
     new ResizeObserver(layout).observe(root);
-    Promise.all(['Besley', 'Outfit'].map(f => document.fonts.load(`700 40px ${f}`))).catch(() => {}).then(layout);
+    Promise.all([gpuReady, ...['Besley', 'Outfit'].map(f => document.fonts.load(`700 40px ${f}`))]).catch(() => {}).then(layout);
 
     return {
         /** Only while the landing page is on screen. */
         play(on) {
             if (on === playing) return;
             playing = on;
-            busy = false;
             drawn = '';
             if (on) requestAnimationFrame(tick);
-            else worker?.postMessage({ image: null });
+            else if (!busy) release();
         },
     };
 }

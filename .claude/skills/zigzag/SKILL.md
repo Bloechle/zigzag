@@ -231,7 +231,11 @@ One night for the landing page and the tool: the tokens of `:root`, Outfit, pill
 button a screen. `assets/logo.svg` is the logo's one source; the three icon PNGs are rendered from
 it (the maskable one full-bleed, without the frame, the Z at 86 %). Background removal comes first: the app opens in
 Color (the ports default to `binary`), the demo and the thumbnails show it; photo and output are
-parted by one straight slanted line, everywhere. `EXAMPLE_SETTINGS` in `index.html`: the settings each
+parted by one straight slanted line, everywhere. The demo (`js/landing.js`, `pace`) starts at 0.42 MP and climbs
+to the screen's resolution while a frame stays under `SMOOTH`; a software WebGPU is dropped for the
+worker. Its ink stays at the automatic threshold and its window at 1.2 × automatic: above, the shadow's edge
+comes out as smudges. With reduced motion it is sharp at once and never adapts (the film uses that).
+`EXAMPLE_SETTINGS` in `index.html`: the settings each
 example opens with, chosen against the page as printed; an example photographed again needs its
 own again. The committed `*_ZZ.png` stay the DEFAULT output (the parity gate compares them).
 

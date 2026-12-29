@@ -103,8 +103,8 @@ SAME_AS_PORT = """async settings => {
 
 
 # What index.html opens these two examples with (EXAMPLE_SETTINGS)
-LETTER = {"mode": "color", "thresholdOffset": 30}
-FORM = {"mode": "color", "weight": 80, "thresholdOffset": 10}
+LETTER = {"mode": "color", "thresholdOffset": 50}
+FORM = {"mode": "color", "thresholdOffset": 40}
 
 
 # The share of black in the demo's output.
@@ -239,7 +239,7 @@ async def main():
         await page.click("#btnReset")
         await page.wait_for_function(
             "!document.getElementById('infoBadge').textContent.includes('specks <')", timeout=120000)
-        c.ok(not await page.is_checked("#swSpecks") and await page.inner_text("#valThr") == "+30", "Reset restores the example's settings")
+        c.ok(not await page.is_checked("#swSpecks") and await page.inner_text("#valThr") == "+50", "Reset restores the example's settings")
 
         await page.keyboard.press("Escape")
 

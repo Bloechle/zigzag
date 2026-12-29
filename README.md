@@ -26,7 +26,7 @@ ZigZag was published at ACM DocEng 2024, where it received the [Best Paper Award
 
 ![Three photographed pages, in a shadow, on crumpled paper and under a flash: the photo left of the line, its background removed right of it](assets/before-after.jpg)
 
-[`examples/`](examples/) holds six document photos and their default outputs (`*_ZZ.png`): a [letter](examples/01_letter.jpg) in a shadow, a [timetable](examples/02_timetable.jpg), a [manual](examples/03_manual.jpg) in weak toner, a [form](examples/04_form.jpg) on crumpled paper, a [revision sheet](examples/05_study.jpg) with highlighter and a stamp, a [notice](examples/06_poster.jpg) under a flash. The web app opens each with settings chosen for it: `--weight=80 --threshold-offset=40` brings back the hairlines of the timetable. The texts are our own and the photographs simulated, so they can be shared under the repository's licence.
+[`examples/`](examples/) holds six document photos and their default outputs (`*_ZZ.png`): a [letter](examples/01_letter.jpg) in a shadow, a [timetable](examples/02_timetable.jpg), a [manual](examples/03_manual.jpg) in weak toner, a [form](examples/04_form.jpg) on crumpled paper, a [revision sheet](examples/05_study.jpg) with highlighter and a stamp, a [notice](examples/06_poster.jpg) under a flash. The web app opens each with settings chosen for it: `--mode=color --threshold-offset=50` brings back the hairlines of the timetable. The texts are our own and the photographs simulated, so they can be shared under the repository's licence.
 
 ## Quick start
 

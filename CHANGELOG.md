@@ -2,6 +2,13 @@
 
 Versions are shared by the three ports (Python, Java, JavaScript), which stay bit-identical. A minor version may change the default output; each entry says how to reproduce the previous one.
 
+## 1.7.4 — 2026-12-29
+
+**Same output as 1.7.3, bit for bit.** A sharper demo.
+
+- The live demo runs on the graphics card where there is WebGPU, at the screen's own resolution. Elsewhere it takes as many pixels as the processor keeps up with. The hand moves at the same pace on every machine.
+- The examples' settings are chosen for color, now what they open in: more ink, so thin strokes, hairlines and boxes come out whole.
+
 ## 1.7.3 — 2026-12-29
 
 **Same output as 1.7.2, bit for bit.** Background removal comes first.

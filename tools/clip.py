@@ -25,7 +25,7 @@ async def main():
     httpd, url = serve()
     async with async_playwright() as p:
         browser = await p.chromium.launch()
-        page = await browser.new_page(viewport=dict(zip(("width", "height"), SIZE)))
+        page = await browser.new_page(viewport=dict(zip(("width", "height"), SIZE)), reduced_motion="reduce")      # at full sharpness
         await page.goto(url + "index.html")
         await page.evaluate("document.fonts.ready")
         await page.add_style_tag(content="#demo { position: fixed !important; inset: 0; z-index: 9; margin: 0; height: 100vh !important; border-radius: 0 !important; box-shadow: none !important; }")
