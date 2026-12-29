@@ -13,11 +13,14 @@ software WebGPU adapter (SwiftShader), and checks:
   2. The app itself: example photo processed, automatic window, the badge's
      parameters behind ?, mode switch, Specks switch, Reset, settings migrated from an
      older version, no errors; then the same photo in a browser without WebGPU (CPU port
-     in its worker): Save, Rotate and New during a run, a broken file, Space, Back.
-  3. Installed: an image shared to the app (share_target) opens; then the page
+     in its worker): Save, Rotate and Home during a run, a broken file, Space, Back.
+  3. The same page in Safari's engine (WebKit) and in Firefox: the live demo runs and
+     fits a laptop's first screen, the output is the port's, pixel for pixel, the settings
+     fit their panel, Save saves.
+  4. Installed: an image shared to the app (share_target) opens; then the page
      reloads with the server stopped (offline).
 
-    pip install playwright && python -m playwright install chromium
+    pip install playwright && python -m playwright install chromium firefox webkit
     python tools/app_check.py
 """
 
@@ -87,16 +90,21 @@ class Checks:
 
 
 # The binary result on screen against the CPU port run on the same source.
-SAME_AS_PORT = """async weight => {
+SAME_AS_PORT = """async settings => {
     const { ZigZag } = await import('./js/zigzag.js');
     const src = document.getElementById('canvasOriginal');
     const img = src.getContext('2d').getImageData(0, 0, src.width, src.height);
-    const ref = ZigZag.process(img, { mode: 'binary', weight });
+    const ref = ZigZag.process(img, { mode: 'binary', ...settings });
     const out = document.getElementById('canvasResult');
     if (out.width !== ref.width || out.height !== ref.height) return false;
     const got = out.getContext('2d').getImageData(0, 0, out.width, out.height).data;
     return got.every((v, i) => v === ref.data[i]);
 }"""
+
+
+# What index.html opens these two examples with (EXAMPLE_SETTINGS)
+LETTER = {"thresholdOffset": 30}
+FORM = {"weight": 80, "thresholdOffset": 10}
 
 
 # The share of black in the demo's output.
@@ -232,10 +240,20 @@ async def main():
         await page.click("#btnReset")
         await page.wait_for_function(
             "!document.getElementById('infoBadge').textContent.includes('specks <')", timeout=120000)
-        c.ok(not await page.is_checked("#swSpecks"), "Reset restores the defaults")
+        c.ok(not await page.is_checked("#swSpecks") and await page.inner_text("#valThr") == "+30", "Reset restores the example's settings")
 
+        await page.keyboard.press("Escape")
+
+        # an example's settings are its own; the user's photo has theirs, and they are kept
+        await page.set_input_files("#fileGallery", os.path.join(ROOT, "examples", "06_poster.jpg"))
+        await badge_with(page, "1390×")
+        c.ok(await page.inner_text("#valThr") == "0"
+             and await page.get_attribute(".mode-btn.active", "data-mode") == "binary", "a photo opens with the user's settings, not the example's")
+        await page.click("[data-mode=gray]")
         prefs = await page.evaluate("localStorage.getItem('zigzag.prefs')")
-        c.ok('"v":3' in prefs and '"specks":false' in prefs, f"settings saved: {prefs}")
+        c.ok('"v":3' in prefs and '"mode":"gray"' in prefs and '"thr":0' in prefs, f"settings saved: {prefs}")
+        await page.click("#btnHome")
+        c.ok(await page.is_visible("#landing"), "the logo goes home")
         c.ok(not errors, "no page errors" + (f": {errors}" if errors else ""))
 
         print("App without WebGPU (the CPU port in its worker):")
@@ -247,11 +265,11 @@ async def main():
         await cpu_page.click("[data-example='01_letter']")
         badge = await badge_with(cpu_page, " ms")
         c.ok("(auto)" in badge and "cpu" in badge, f"example processed: {badge}")
-        c.ok(await cpu_page.evaluate(SAME_AS_PORT), "worker result = ZigZag.process, pixel for pixel")
+        c.ok(await cpu_page.evaluate(SAME_AS_PORT, LETTER), "worker result = ZigZag.process, pixel for pixel")
 
         await cpu_page.evaluate(SET_WEIGHT, 2)
         await badge_with(cpu_page, "w 70")
-        c.ok(await cpu_page.evaluate(SAME_AS_PORT, 70), "same with another Background, helpers included")
+        c.ok(await cpu_page.evaluate(SAME_AS_PORT, {**LETTER, "weight": 70}), "same with another Background, helpers included")
 
         # Save writes what the settings and the image on screen ask for, even mid-run
         w, h = await shape(cpu_page)
@@ -265,7 +283,7 @@ async def main():
             await cpu_page.evaluate("document.getElementById('btnSave').click()")
         png = open(await (await d.value).path(), "rb").read()
         c.ok(await cpu_page.evaluate(PNG_IS_RESULT, base64.b64encode(png).decode())
-             and await cpu_page.evaluate(SAME_AS_PORT, 100), "Save right after a slider saves its result")
+             and await cpu_page.evaluate(SAME_AS_PORT, {**LETTER, "weight": 100}), "Save right after a slider saves its result")
         await cpu_page.click("#btnRotate")
         await cpu_page.click("#btnRotate")
         await cpu_page.click("#btnRotate")
@@ -285,15 +303,37 @@ async def main():
         await cpu_page.click("[data-example='02_timetable']")
         await badge_with(cpu_page, " ms")
 
-        await cpu_page.click("#btnNew")     # New, then a new image, while a run is in flight
+        await cpu_page.click("#btnHome")     # home, then a new image, while a run is in flight
         await cpu_page.click("[data-example='01_letter']")
         await cpu_page.wait_for_function("document.getElementById('landing').classList.contains('hidden')", polling="raf")   # its run has just begun
-        await cpu_page.click("#btnNew")
+        await cpu_page.click("#btnHome")
         await cpu_page.click("[data-example='01_letter']")
         badge = await badge_with(cpu_page, " ms")
-        c.ok("cpu" in badge, "New during a run: the next image still processes")
+        c.ok("cpu" in badge, "Home during a run: the next image still processes")
         c.ok(not cpu_errors, "no page errors" + (f": {cpu_errors}" if cpu_errors else ""))
         await plain.close()
+
+        for name, engine in (("WebKit (Safari)", p.webkit), ("Firefox", p.firefox)):
+            print(name + ":")
+            other = await engine.launch()
+            tab = await other.new_page(viewport={"width": 1366, "height": 633})      # a 768-line laptop, less the browser's bars
+            tab_errors = []
+            tab.on("pageerror", lambda e: tab_errors.append(str(e)))
+            await tab.goto(url + "index.html")
+            await tab.wait_for_function("document.getElementById('liveStatus').textContent.includes('ms')")
+            c.ok(await tab.evaluate(DEMO_INK) > 0.02, "live demo runs")
+            c.ok(await tab.evaluate("document.getElementById('liveStatus').getBoundingClientRect().bottom <= innerHeight"),
+                 "the whole demo is in a laptop's first screen")
+            await tab.click("[data-example='04_form']")
+            badge = await badge_with(tab, " ms")
+            c.ok(await tab.evaluate(SAME_AS_PORT, FORM), f"example processed as by the port: {badge}")
+            await tab.click("#btnTune")
+            c.ok(await tab.evaluate("(p => p.scrollWidth <= p.clientWidth)(document.getElementById('sheetPanel'))"),
+                 "the settings fit their panel")
+            await tab.click("[data-mode=gray]")
+            c.ok(await saved(tab) == ("04_form (example)_ZZ.png", (1266, 1750)), "Save saves the gray output")
+            c.ok(not tab_errors, "no page errors" + (f": {tab_errors}" if tab_errors else ""))
+            await other.close()
 
         print("Installed:")
         await page.wait_for_function("navigator.serviceWorker.controller !== null || "

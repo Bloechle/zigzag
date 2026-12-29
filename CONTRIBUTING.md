@@ -9,7 +9,7 @@ Issues and pull requests are welcome. For a photo ZigZag gets wrong, attach it (
 ## Checks
 
 ```sh
-pip install numpy opencv-python-headless playwright && python -m playwright install chromium
+pip install numpy opencv-python-headless playwright && python -m playwright install chromium firefox webkit
 python tools/parity.py         # the ports: needs a JDK 11+ and Node 18+, about four minutes
 python tools/app_check.py      # the web app, in headless Chromium
 ```

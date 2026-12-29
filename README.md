@@ -1,10 +1,10 @@
-<h1 align="center">ZigZag</h1>
+<h1 align="center"><img src="assets/logo.svg" width="64" alt=""><br>ZigZag</h1>
 
 <p align="center"><a href="https://bloechle.github.io/zigzag/"><img src="assets/demo.webp" width="100%" alt="The live demo: the shadow of a hand holding a phone moves over a printed page. Left of a zigzag line is the photo, right of it ZigZag's output, which stays clean."></a></p>
 
 <p align="center">
 <b>Turns photos of documents into clean black on white, whatever the light.</b><br>
-Document image binarization and background removal — no machine learning, no dependency on a model, one small file per language.
+Document image binarization and background removal. No machine learning: one small file per language.
 </p>
 
 <p align="center">
@@ -21,6 +21,12 @@ Document image binarization and background removal — no machine learning, no d
 </p>
 
 ZigZag was published at ACM DocEng 2024, where it received the [Best Paper Award](https://www.acm.org/conferences/best-paper-awards-2024). This repository holds its three implementations, **Python, Java and JavaScript, which give the same output bit for bit**, a WebGPU accelerator, and a web app that works offline and never uploads anything.
+
+## Examples
+
+![Three photographed pages, in a shadow, on crumpled paper and under a flash: the photo left of the zigzag, the output right of it](assets/before-after.jpg)
+
+[`examples/`](examples/) holds six document photos and their default outputs (`*_ZZ.png`): a [letter](examples/01_letter.jpg) in a shadow, a [timetable](examples/02_timetable.jpg), a [manual](examples/03_manual.jpg) in weak toner, a [form](examples/04_form.jpg) on crumpled paper, a [revision sheet](examples/05_study.jpg) with highlighter and a stamp (try `-m color`), a [notice](examples/06_poster.jpg) under a flash. The web app opens each with settings chosen for it: `--weight=80 --threshold-offset=40` brings back the hairlines of the timetable. The texts are our own and the photographs simulated, so they can be shared under the repository's licence.
 
 ## Quick start
 
@@ -62,17 +68,19 @@ const { data, width, height, info } = ZigZag.process(imageData);    // canvas Im
 
 ## Options
 
-The defaults suit most photos. The three ports take the same options.
+The defaults suit most photos. The three ports take the same options, under the same names.
 
-| Option | Default | What it does | Python | Java | JavaScript |
-|---|---|---|---|---|---|
-| mode | binary | `binary`: black on white, at twice the resolution · `gray`: evened-out gray levels, paper pure white · `color`: the same with the original colors | `-m` | `--mode=` | `mode` |
-| size | auto | side of the local window, in pixels, 2–2048 | `-s` | `--size=` | `size` |
-| weight | 90 | how bright a pixel must be to count as paper, in % of its surroundings; 85–90 suits nearly every page | `-w` | `--weight=` | `weight` |
-| threshold offset | 0 | shifts the automatic threshold: above 0 keeps more ink | `-T` | `--threshold-offset=` | `thresholdOffset` |
-| despeckle | 0 (off) | removes ink specks: `auto` for the grain of dark or noisy photos, or every speck under N pixels | `-d` | `--despeckle=` | `despeckle` |
-| gamma | 1.5 in gray, 1 in color | gray and color only: above 1, darker ink | `-g` | `--gamma=` | `gamma` |
-| no upsampling | | binary at the photo's own resolution | `--no-upsample` | `--no-upsample` | `upsample: false` |
+| Option | Default | What it does |
+|---|---|---|
+| `mode` | `binary` | `binary`: black on white, at twice the resolution<br>`gray`: evened-out gray levels, paper pure white<br>`color`: the same with the original colors |
+| `size` | auto | Side of the local window, in pixels, 2–2048 |
+| `weight` | 90 | How bright a pixel must be to count as paper, in % of its surroundings; 85–90 suits nearly every page |
+| `threshold-offset` | 0 | Shifts the automatic threshold: above 0 keeps more ink |
+| `despeckle` | 0 (off) | Removes ink specks: `auto` for the grain of dark or noisy photos, or every speck under N pixels |
+| `gamma` | 1.5 gray, 1 color | Above 1, darker ink (gray and color only) |
+| `no-upsample` | | Binary at the photo's own resolution |
+
+On the command line, Python and Java both read `--mode=gray`; Python also has the short forms `-m -s -w -T -d -g`. In code, names follow the language: `ZigZag.process(image, { thresholdOffset: 10, upsample: false })` in JavaScript, `process(rgb, threshold_offset=10, upsample=False)` in Python.
 
 ### Command lines
 
@@ -128,17 +136,11 @@ These are the best of ten runs in one process, as in a batch: a single command a
 
 ## Web app
 
-[bloechle.github.io/zigzag](https://bloechle.github.io/zigzag/) is this repository's `index.html`, published as is. Its first page is a live demo: the shadow follows your pointer and every frame goes through ZigZag. Then take, drop, paste or share a photo, compare before and after, tune, save. Everything runs on your device, with [WebGPU where your browser has it](https://github.com/gpuweb/gpuweb/wiki/Implementation-Status) and on every core otherwise; installed, it works offline. To run it locally:
+[bloechle.github.io/zigzag](https://bloechle.github.io/zigzag/) is this repository's `index.html`, published as is. Its first page is a live demo: the shadow follows your pointer and every frame goes through ZigZag. Then take, drop, paste or share a photo, compare before and after, tune, save. Everything runs on your device, with [WebGPU where your browser has it](https://github.com/gpuweb/gpuweb/wiki/Implementation-Status) and on every core otherwise; installed, it works offline. It is checked in Chromium, Firefox and WebKit, Safari's engine. To run it locally:
 
 ```sh
 python -m http.server       # then open http://localhost:8000
 ```
-
-## Examples
-
-![Three photographed pages, in a shadow, on crumpled paper and under a flash: the photo left of the zigzag, the output right of it](assets/before-after.jpg)
-
-[`examples/`](examples/) holds six document photos and their default outputs (`*_ZZ.png`): a [letter](examples/01_letter.jpg) in a shadow, a [timetable](examples/02_timetable.jpg), a [manual](examples/03_manual.jpg) in weak toner, a [form](examples/04_form.jpg) on crumpled paper, a [revision sheet](examples/05_study.jpg) with highlighter and a stamp (try `-m color`), a [notice](examples/06_poster.jpg) under a flash. The texts are our own and the photographs simulated, so they can be shared under the repository's licence.
 
 ## Same output everywhere, and over time
 

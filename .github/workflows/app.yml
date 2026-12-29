@@ -2,7 +2,8 @@ name: app
 
 # Pushing to main publishes the web app (GitHub Pages), so the app is checked
 # on every change to it: GPU accelerator against the CPU port, the app's
-# controls and an offline reload, in headless Chromium with a software WebGPU.
+# controls and an offline reload, in headless Chromium with a software WebGPU,
+# then the essentials in WebKit (Safari) and Firefox.
 
 on:
   push:
@@ -26,7 +27,7 @@ jobs:
         with:
           python-version: '3.12'
 
-      - run: pip install playwright && python -m playwright install --with-deps chromium
+      - run: pip install playwright && python -m playwright install --with-deps chromium firefox webkit
 
       - name: Web app, GPU against CPU, offline
         run: python tools/app_check.py

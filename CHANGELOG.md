@@ -2,6 +2,18 @@
 
 Versions are shared by the three ports (Python, Java, JavaScript), which stay bit-identical. A minor version may change the default output; each entry says how to reproduce the previous one.
 
+## 1.7.2 — 2026-12-29
+
+**Same output as 1.7.1, bit for bit.** The web app, one piece.
+
+- The tool has the landing page's look and one bar: the logo goes home, GitHub is one click away, B&W and Gray, then Rotate, Adjust, Copy, New (another photo, straight from there) and Save. On a phone the tools stay under the thumb.
+- Each example opens with settings chosen for it: the hairlines of the timetable and the boxes of the form come out whole. They do not touch the settings of your own photos.
+- A new logo: a page, in the shadow left of the zigzag, clean right of it.
+- The live demo fits a laptop's first screen, and its sheet now says what to do with it.
+- Fixed: in Firefox, the values of the settings were cut off by the edge of their panel.
+- `tools/app_check.py` also runs the app in WebKit (Safari's engine) and Firefox.
+- README: examples first, and an options table that fits the page.
+
 ## 1.7.1 — 2026-12-29
 
 **Same output as 1.7.0, bit for bit.** The demo.

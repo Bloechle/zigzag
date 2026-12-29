@@ -154,10 +154,10 @@ What it relies on:
   to test offline.
 - The app awaits nothing at load (GPU init in the background, loads await it); a failed
   run never leaves the spinner up. One run at a time (`running`); a new source, a rotation
-  or New waits for it (`idle()`) before touching the GPU buffers or the worker's copy, and
+  or going home waits for it (`idle()`) before touching the GPU buffers or the worker's copy, and
   a result for an image no longer shown is dropped — uploading mid-run destroyed the
-  buffers of the job in flight, and New mid-run left the worker's bands waiting forever
-  (`app_check.py` clicks New during a run). The worker fails its bands in flight before
+  buffers of the job in flight, and going home mid-run left the worker's bands waiting forever
+  (`app_check.py` goes home during a run). The worker fails its bands in flight before
   terminating helpers, and a helper error makes it serial for good; an image sized for the GPU is shrunk for the CPU if
   the GPU fails on upload or on processing; settings saved before 1.1 with the old 30 px
   default move to Auto (`PREFS_VERSION`).
@@ -189,7 +189,7 @@ What it relies on:
   a new version's cache with the old files. Its `activate` keeps the `zigzag-shared` cache
   (the share target parks an image there until `index.html` takes it).
 - A page loaded before the first install also sees a `controllerchange` (`clients.claim`):
-  the first one is not an update. Updates apply on the idle landing page or at New only.
+  the first one is not an update. Updates apply on the idle landing page or on the way home (the logo, Back) only.
 - The app's state for assistive tech: sliders carry an index, so `aria-valuetext` gives
   the value; the mode pair is `aria-pressed` buttons (a radiogroup owes arrow keys).
 - Award wording: DocEng '24 Best Paper Award, linked to ACM's list
@@ -224,6 +224,14 @@ automatic one (smaller, the headline's strokes hollow out; larger, the shadow's 
 as ink), two shadows of one hand (`HAND`: a rigged 3D hand, MIT, posed around a phone and projected; two hands drawn by eye were rejected as odd, do not redraw it), the lamp's sharp and at half the light, the window's wide and faint, ink at a photo's gray. It runs
 only while visible (IntersectionObserver), drifts when nobody moves it, stands still under
 `prefers-reduced-motion`. After changing it: `python tools/clip.py`.
+
+## The app's look
+
+One night for the landing page and the tool: the tokens of `:root`, Outfit, pills, one filled blue
+button a screen. `assets/logo.svg` is the logo's one source; the three icon PNGs are rendered from
+it (the maskable one full-bleed, the page at 80 %). `EXAMPLE_SETTINGS` in `index.html`: the settings each
+example opens with, chosen against the page as printed; an example photographed again needs its
+own again. The committed `*_ZZ.png` stay the DEFAULT output (the parity gate compares them).
 
 ## Open
 

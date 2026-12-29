@@ -27,7 +27,7 @@ ports identical, the pitfalls already paid for, and the release procedure.
 | `js/landing.js` | The landing page's live demo: a drawn page, a shadow at the pointer, each frame through the worker |
 | `index.html`, `sw.js`, `manifest.json` | The web app (PWA); `sw.js` must stay at the root |
 | `tools/parity.py` | Gate 1: the three ports agree pixel for pixel, and with the committed examples |
-| `tools/app_check.py` | Gate 2: GPU vs CPU, the app's controls, offline reload (headless Chromium) |
+| `tools/app_check.py` | Gate 2: GPU vs CPU, the app's controls, offline reload (headless Chromium); the essentials in WebKit and Firefox |
 | `tools/speed.py`, `tools/visuals.py`, `tools/clip.py` | The README's speed figures; everything made from the examples (outputs, thumbnails, README picture); the README's film of the demo |
 | `pyproject.toml`, `package.json` | `pip install` / `npm install` from the repository; `package.json` also makes `js/` load on Node 18 |
 | `examples/` | Six photos and their outputs at the current defaults |
@@ -50,7 +50,7 @@ ports identical, the pitfalls already paid for, and the release procedure.
 ## Gates
 
 ```sh
-pip install numpy opencv-python-headless playwright && python -m playwright install chromium
+pip install numpy opencv-python-headless playwright && python -m playwright install chromium firefox webkit
 python tools/parity.py       # needs a JDK 11+ and Node 18+
 python tools/app_check.py
 ```

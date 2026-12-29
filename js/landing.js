@@ -96,7 +96,7 @@ function printPage(w, h, s, { headline, lead, print }) {
     for (const line of headline) { ctx.fillText(line, m, y); y += big * 0.98; }
 
     const wide = w > 800;
-    const text = wide ? Math.min(30, w / 50) : Math.max(19, w / 19);
+    const text = wide ? Math.min(30, w / 50, h / 19) : Math.max(19, w / 19);
     y += text * 0.6 - big * 0.35;
     const column = (str, x, top, width, size, weight) => {
         ctx.font = `${weight} ${size}px ${FACE}`;

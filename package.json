@@ -1,6 +1,6 @@
 {
   "name": "zigzag-binarization",
-  "version": "1.7.1",
+  "version": "1.7.2",
   "description": "Document image binarization and background removal for photos under uneven light (ACM DocEng 2024)",
   "type": "module",
   "exports": {
