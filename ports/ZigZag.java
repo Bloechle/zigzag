@@ -35,7 +35,7 @@ import java.util.stream.IntStream;
 
 public class ZigZag {
 
-    public static final String VERSION = "1.8.0";
+    public static final String VERSION = "1.9.0";
     public static final int OTSU_CAP = 250;
     /** Options.size / Options.despeckle value that selects the automatic rule. */
     public static final int AUTO = -1;
@@ -338,16 +338,17 @@ public class ZigZag {
 
     /** The threshold of the gray and color outputs, whose ink keeps its soft edge:
      *  Otsu's (thr), raised to where the grain of the paper begins. Between the ink
-     *  and the paper the histogram is flat and low; it may rise to twice that level
-     *  (the median from thr / 2 to thr), over 5 levels at a time. On a dark, noisy
-     *  photo the grain begins at once, and the threshold stays where it is. */
+     *  and the paper the histogram is flat and low; the grain begins past twice that
+     *  level (the median from thr / 2 to thr), or past a tenth of the paper's own
+     *  (near white, at OTSU_CAP), whichever is higher, over 5 levels at a time. On a
+     *  dark, noisy photo it begins at once, and the threshold stays where it is. */
     static int softThreshold(int[] hist, int thr) {
         int[] near = new int[256];
         for (int t = 0; t < 256; t++)
             for (int i = Math.max(0, t - 2); i <= Math.min(255, t + 2); i++) near[t] += hist[i];
         int[] flat = Arrays.copyOfRange(near, thr / 2, thr + 1);
         Arrays.sort(flat);
-        long limit = 2L * Math.max(5, flat[(flat.length - 1) / 2]);
+        long limit = Math.max(2L * Math.max(5, flat[(flat.length - 1) / 2]), near[OTSU_CAP] / 10);
         while (thr < OTSU_CAP && near[thr + 1] <= limit) thr++;
         return thr;
     }

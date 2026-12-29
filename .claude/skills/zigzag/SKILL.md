@@ -25,8 +25,9 @@ kept. Moving a fact across that line is Jean-Luc's decision, never a side effect
 4. Otsu on the `fg` histogram with a 10 % margin crop, first maximum — or the middle of
    the empty levels that follow it — capped at 250; plus `threshold_offset`, clamped to 0–255.
    Gray and color (since 1.8): `soft_threshold` raises it from Otsu's (`core`) to where the paper's
-   grain begins: 5-level sums of the histogram, while they stay ≤ 2 × their median over
-   `[otsu // 2, otsu]` (at least 5), capped at 250; the offset is added to both. Then
+   grain begins: 5-level sums of the histogram, while they stay ≤ the higher of 2 × their median over
+   `[otsu // 2, otsu]` (at least 5) and a tenth of the sum at 250 (since 1.9: the median alone stopped at
+   small bumps, and is all there is on a page without grain), capped at 250; the offset is added to both. Then
    `pale_mask` / `dropPale` turns to paper the components of `fg < thr` without a pixel under
    `core`. Integers only, so parity costs nothing; both share the despeckle's run labelling
    (`clean`). A fixed offset is NOT the answer: it brings the grain of dark photos back. Nor is the
@@ -90,7 +91,8 @@ What it relies on:
   separable filter, CuPy's integral image and the Java/JS running sums agree.
 - **The GPU is float32**: box sums exact up to a 255 px window (`(2r+1)² × 255 < 2²⁴`);
   divisions differ, so a handful of gray/color pixels may be off by one level.
-  `tools/app_check.py` measures it (binary identical on the example; gray/color ~10⁻⁷).
+  `tools/app_check.py` measures it (binary identical on the example; gray/color ~10⁻⁶ by one level, a pixel or so by more: a point
+  exactly on the threshold falls on the other side).
   The GPU imports `resolveOptions`, Otsu and `despeckle` from `zigzag.js`: one copy.
 - Connected components are unique whatever the algorithm: OpenCV in Python (on the
   host even for CuPy); in Java/JS a union-find over horizontal runs of ink (a run per

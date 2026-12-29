@@ -28,7 +28,6 @@ import asyncio
 import base64
 import functools
 import http.server
-import math
 import os
 import sys
 import threading
@@ -37,7 +36,9 @@ from playwright.async_api import async_playwright
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEBGPU = ["--enable-unsafe-webgpu", "--use-webgpu-adapter=swiftshader"]
-GRAY_TOLERANCE = 1e-4          # fraction of pixels allowed to differ, by one level
+GRAY_TOLERANCE = 1e-4          # fraction of samples allowed to differ, by one level before gamma
+EDGE_TOLERANCE = 1e-6          # and by more: float32 can put a point right on the threshold on its other side,
+EDGE_STEP = 64                 # which moves its pixel by one of the four steps from ink to paper
 
 GPU_VS_CPU = """async () => {
     const { ZigZag } = await import('./js/zigzag.js');
@@ -55,13 +56,16 @@ GPU_VS_CPU = """async () => {
         { despeckle: 'auto' }, {}, { gamma: 2 }, { weight: 70, thresholdOffset: -20, upsample: false, despeckle: 30 }]) {
         const a = ZigZag.process(img, { mode, ...opts });
         const b = await gpu.process({ mode, ...opts });
-        let diff = 0, dmax = 0;
+        let diff = 0, dmax = 0, edge = 0;
+        // a level off by one stays off by one through the gamma's table, its slope at most
+        // the gamma (2: a step of 1 near white becomes 2)
+        const level = Math.ceil(Math.max(1, a.info.gamma));
         for (let i = 0; i < a.data.length; i++) {
             const d = Math.abs(a.data[i] - b.data[i]);
-            if (d) { diff++; dmax = Math.max(dmax, d); }
+            if (d) { diff++; edge += d > level; dmax = Math.max(dmax, d); }
         }
-        rows.push({ mode, opts: JSON.stringify(opts), gamma: a.info.gamma, shape: a.width === b.width && a.height === b.height,
-                    frac: diff / a.data.length, dmax,
+        rows.push({ mode, opts: JSON.stringify(opts), shape: a.width === b.width && a.height === b.height,
+                    frac: diff / a.data.length, edge: edge / a.data.length, dmax,
                     info: JSON.stringify(a.info) === JSON.stringify(b.info) });
     }
     return rows;
@@ -175,10 +179,9 @@ async def main():
         if rows is None:
             c.ok(False, "WebGPU available in headless Chromium")
         for r in rows or []:
-            tol = 0 if r["mode"] == "binary" else GRAY_TOLERANCE
-            # a level off by one on the GPU stays off by one through the gamma's table, its slope
-            # at most the gamma (2: a step of 1 near white becomes 2)
-            c.ok(r["shape"] and r["info"] and r["frac"] <= tol and r["dmax"] <= math.ceil(max(1, r["gamma"])),
+            same = r["dmax"] == 0 if r["mode"] == "binary" else (
+                r["frac"] <= GRAY_TOLERANCE and r["edge"] <= EDGE_TOLERANCE and r["dmax"] <= EDGE_STEP)
+            c.ok(r["shape"] and r["info"] and same,
                  f"{r['mode']:6} {r['opts']}: "
                  f"{r['frac']:.2e} of samples differ, max delta {r['dmax']}")
         await page.close()
@@ -246,9 +249,10 @@ async def main():
 
         # an example's settings are its own; the user's photo has theirs, and they are kept
         await page.click("#btnHome")
-        await page.click("[data-example='02_timetable']")
-        await badge_with(page, "1318×")
-        c.ok(await page.inner_text("#valThr") == "+40", "an example opens with its own settings")
+        await page.click("[data-example='03_manual']")
+        await badge_with(page, "1334×")
+        c.ok(await page.is_checked("#swSpecks")
+             and await page.get_attribute(".mode-btn.active", "data-mode") == "binary", "an example opens with its own settings")
         await page.set_input_files("#fileGallery", os.path.join(ROOT, "examples", "06_poster.jpg"))
         await badge_with(page, "1390×")
         c.ok(await page.inner_text("#valThr") == "0"

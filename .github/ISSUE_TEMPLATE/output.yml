@@ -1,0 +1,29 @@
+name: A photo comes out wrong
+description: Missing ink, leftover shadow, specks, anything the output should not show
+body:
+  - type: textarea
+    id: photo
+    attributes:
+      label: The photo and the output
+      description: Drop both here, or a crop. This page is public, so only share what you may, with no personal data on it.
+    validations:
+      required: true
+  - type: textarea
+    id: wrong
+    attributes:
+      label: What is wrong
+      placeholder: The thin lines of the table disappear.
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      options: [Web app, Python, Java, JavaScript module]
+    validations:
+      required: true
+  - type: input
+    id: settings
+    attributes:
+      label: Version and settings
+      placeholder: 1.9.0, --mode=color --weight=85

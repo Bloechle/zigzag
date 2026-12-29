@@ -1,6 +1,6 @@
 # Contributing
 
-Issues and pull requests are welcome. For a photo ZigZag gets wrong, attach it (or a crop) if you may share it, with the command or settings you used.
+Issues and pull requests are welcome, under the [code of conduct](CODE_OF_CONDUCT.md). For a photo ZigZag gets wrong, attach it (or a crop) if you may share it, with the command or settings you used.
 
 ## The one rule
 
@@ -11,7 +11,7 @@ Issues and pull requests are welcome. For a photo ZigZag gets wrong, attach it (
 ```sh
 pip install numpy opencv-python-headless playwright && python -m playwright install chromium firefox webkit
 python tools/parity.py         # the ports: needs a JDK 11+ and Node 18+, about four minutes
-python tools/app_check.py      # the web app, in headless Chromium
+python tools/app_check.py      # the web app, in headless Chromium, WebKit and Firefox
 ```
 
 Both run on every pull request. A change of speed comes with `python tools/speed.py` before and after; a change of the default output with `python tools/visuals.py`, and a changelog entry saying how to get the previous output.

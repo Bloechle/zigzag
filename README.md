@@ -26,7 +26,7 @@ ZigZag was published at ACM DocEng 2024, where it received the [Best Paper Award
 
 ![Three photographed pages, in a shadow, on crumpled paper and under a flash: the photo left of the line, its background removed right of it](assets/before-after.jpg)
 
-[`examples/`](examples/) holds six document photos and their default outputs (`*_ZZ.png`): a [letter](examples/01_letter.jpg) in a shadow, a [timetable](examples/02_timetable.jpg), a [manual](examples/03_manual.jpg) in weak toner, a [form](examples/04_form.jpg) on crumpled paper, a [revision sheet](examples/05_study.jpg) with highlighter and a stamp, a [notice](examples/06_poster.jpg) under a flash. The automatic settings suit them; `--mode=color --threshold-offset=40` brings back the timetable's palest hairlines. The texts are our own and the photographs simulated, so they can be shared under the repository's licence.
+[`examples/`](examples/) holds six document photos and their default outputs (`*_ZZ.png`): a [letter](examples/01_letter.jpg) in a shadow, a [timetable](examples/02_timetable.jpg), a [manual](examples/03_manual.jpg) in weak toner, a [form](examples/04_form.jpg) on crumpled paper, a [revision sheet](examples/05_study.jpg) with highlighter and a stamp, a [notice](examples/06_poster.jpg) under a flash. The texts are our own and the photographs simulated, so they can be shared under the repository's licence.
 
 ## Quick start
 
@@ -109,7 +109,7 @@ if (ZigZagGPU.isSupported()) {
 }
 ```
 
-WebGPU computes in float32, so a few gray or color pixels in ten million may differ from the CPU by one level before gamma. Windows above 255 px are refused. Errors throw, so falling back to `ZigZag.process` is safe.
+WebGPU computes in float32, so a few gray or color pixels in ten million may differ from the CPU by one level before gamma, or, right on the ink's edge, by a quarter of the way to white. Windows above 255 px are refused. Errors throw, so falling back to `ZigZag.process` is safe.
 
 ## How it works
 

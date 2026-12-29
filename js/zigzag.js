@@ -22,7 +22,7 @@
  *   const { data, width, height, info } = ZigZag.process(imageData, { mode: 'binary' });
  */
 
-const VERSION = '1.8.0';
+const VERSION = '1.9.0';
 // Opaque white / black as one 32-bit word each, built from bytes so the
 // value is right whatever the platform's endianness.
 const WHITE = new Uint32Array(new Uint8ClampedArray([255, 255, 255, 255]).buffer)[0];
@@ -350,9 +350,10 @@ class ZigZag {
     }
 
     /** The threshold of the gray and color outputs, whose ink keeps its soft edge:
-     *  Otsu's, raised to where the grain of the paper begins. Between the ink and the paper the histogram is flat and low; it
-     *  may rise to twice that level (the median from otsu / 2 to otsu), over 5 levels
-     *  at a time. On a dark, noisy photo the grain begins at once, and the threshold
+     *  Otsu's, raised to where the grain of the paper begins. Between the ink and the paper the histogram is flat and low; the
+     *  grain begins past twice that level (the median from otsu / 2 to otsu), or past a
+     *  tenth of the paper's own (near white, at OTSU_CAP), whichever is higher, over 5
+     *  levels at a time. On a dark, noisy photo it begins at once, and the threshold
      *  stays where it is. */
     static softThreshold(hist, otsu) {
         const near = Array.from({ length: 256 }, (_, t) => {
@@ -361,7 +362,7 @@ class ZigZag {
             return sum;
         });
         const flat = near.slice(otsu >> 1, otsu + 1).sort((a, b) => a - b);
-        const limit = 2 * Math.max(5, flat[(flat.length - 1) >> 1]);
+        const limit = Math.max(2 * Math.max(5, flat[(flat.length - 1) >> 1]), Math.floor(near[OTSU_CAP] / 10));
         let thr = otsu;
         while (thr < OTSU_CAP && near[thr + 1] <= limit) thr++;
         return thr;

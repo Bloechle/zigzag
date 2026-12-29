@@ -47,7 +47,7 @@ except Exception:
     cp = None
     HAS_GPU = False
 
-__version__ = '1.8.0'
+__version__ = '1.9.0'
 OTSU_CAP = 250
 MODES = ('binary', 'gray', 'color')
 MAX_SIZE = 2048     # keeps 255 * (size + 1)² inside the int32 box sums of the other ports
@@ -138,13 +138,14 @@ def otsu(hist):
 def soft_threshold(hist, thr):
     """The threshold of the gray and color outputs, whose ink keeps its soft edge:
     Otsu's (thr), raised to where the grain of the paper begins. Between the ink and
-    the paper the histogram is flat and low; it may rise to twice that level (the
-    median from thr // 2 to thr), over 5 levels at a time. On a dark, noisy photo
-    the grain begins at once, and the threshold stays where it is."""
+    the paper the histogram is flat and low; the grain begins past twice that level
+    (the median from thr // 2 to thr), or past a tenth of the paper's own (near
+    white, at OTSU_CAP), whichever is higher, over 5 levels at a time. On a dark,
+    noisy photo it begins at once, and the threshold stays where it is."""
     n = [int(v) for v in hist]
     near = [sum(n[max(0, t - 2):t + 3]) for t in range(256)]
     flat = sorted(near[thr // 2:thr + 1])
-    limit = 2 * max(5, flat[(len(flat) - 1) // 2])
+    limit = max(2 * max(5, flat[(len(flat) - 1) // 2]), near[OTSU_CAP] // 10)
     while thr < OTSU_CAP and near[thr + 1] <= limit:
         thr += 1
     return thr

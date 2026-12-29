@@ -2,6 +2,15 @@
 
 Versions are shared by the three ports (Python, Java, JavaScript), which stay bit-identical. A minor version may change the default output; each entry says how to reproduce the previous one.
 
+## 1.9.0 — 2026-12-29
+
+**Gray and color outputs change; binary does not, bit for bit.** The rule of 1.8.0, steadier and closer to the page.
+
+- The grain of the paper now begins past twice the flat level of the histogram *or* a tenth of the paper's own, whichever is higher. With the first alone, a small bump could stop the threshold too low, as on the timetable's hairlines; it also moved more when the same page was photographed a little differently.
+- No option brings the outputs of 1.8.0 back: stay on that commit for them.
+- Two examples have new texts (`01_letter`, `04_form`).
+- For contributors: issue forms, a pull request template, a code of conduct.
+
 ## 1.8.0 — 2026-12-29
 
 **Gray and color outputs change; binary does not, bit for bit.** Their ink keeps its soft edge.
