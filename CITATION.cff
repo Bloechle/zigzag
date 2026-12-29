@@ -2,7 +2,7 @@ cff-version: 1.2.0
 message: "If you use ZigZag in your research, please cite the paper below."
 title: "ZigZag"
 type: software
-version: 1.7.4
+version: 1.7.5
 date-released: 2026-12-29
 license: AGPL-3.0-only
 repository-code: "https://github.com/Bloechle/zigzag"

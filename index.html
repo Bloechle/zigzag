@@ -575,6 +575,19 @@ const page = ZigZag.process(imageData);</pre></div>
 <input type="file" id="fileCamera" accept="image/*" capture="environment" hidden>
 <input type="file" id="fileGallery" accept="image/*" hidden>
 
+<script>
+    // Apart from the app: were its files ever from two versions, it would not start,
+    // and only this could bring the whole new one.
+    if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+        addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+        let controlled = !!navigator.serviceWorker.controller;
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+            if (!controlled) controlled = true;                      // first install: same version
+            else if (window.applyUpdate) window.applyUpdate();
+            else location.reload();
+        });
+    }
+</script>
 <script type="module">
     import { ZigZag } from './js/zigzag.js';
     import { ZigZagGPU } from './js/zigzag-gpu.js';
@@ -1455,18 +1468,13 @@ const page = ZigZag.process(imageData);</pre></div>
     loadPrefs();
 
     // ── PWA: offline cache, updates, images handed over by the system ──
+    // a new version took over: apply it at once on an idle landing page, otherwise
+    // on the way home, never in the middle of work
     let updateReady = false;
-    if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-        addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
-        // a new version took over (sw.js claims open pages): apply it at once on an
-        // idle landing page, otherwise at the next New — never in the middle of work
-        let controlled = !!navigator.serviceWorker.controller;
-        navigator.serviceWorker.addEventListener('controllerchange', () => {
-            if (!controlled) { controlled = true; return; }    // first install: same version
-            updateReady = true;
-            if (!srcImage && !document.body.classList.contains('busy')) location.reload();
-        });
-    }
+    window.applyUpdate = () => {
+        updateReady = true;
+        if (!srcImage && !document.body.classList.contains('busy')) location.reload();
+    };
 
     // shared from another app (manifest share_target): sw.js parked the file
     if (new URLSearchParams(location.search).has('shared')) {

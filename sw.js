@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // sw.js — ZigZag Service Worker
-// Strategy: stale-while-revalidate (instant load, background refresh).
-// Bump CACHE on every deploy to force a full refresh.
+// Strategy: each version is one whole cache, served as it is. Bump CACHE on every
+// deploy: that, and nothing else, brings the new files.
 
-const CACHE = 'zigzag-v28';
+const CACHE = 'zigzag-v29';
 const SHARED = 'zigzag-shared';   // an image shared to the app, until index.html takes it
 const SHELL = [
     './',
@@ -46,21 +46,20 @@ self.addEventListener('fetch', e => {
     }
     if (e.request.method !== 'GET') return;
 
-    // a page is cached once, whatever its query (?shared, ?source=pwa)
-    const navigate = e.request.mode === 'navigate';
-    const key = navigate ? url.origin + url.pathname : e.request;
-
-    // serve from cache immediately, refresh silently for the next load
-    const fresh = caches.open(CACHE).then(cache => fetch(e.request).then(resp => {
-        if (resp.ok) cache.put(key, resp.clone());
-        return resp;
-    })).catch(() => null);
-    e.waitUntil(fresh.then(() => {}));     // keep the worker alive until the refresh lands
-    e.respondWith(
-        caches.match(e.request, { ignoreSearch: navigate })
-            .then(async cached => cached || (await fresh)?.clone() || Response.error())
-    );
+    e.respondWith(serve(e.request));
 });
+
+/** This version's file. Never one file refreshed alone: a page and its modules
+ *  from two versions do not start. */
+async function serve(request) {
+    const cache = await caches.open(CACHE);
+    const navigate = request.mode === 'navigate';          // one page, whatever its query (?shared, ?source=pwa)
+    const cached = await cache.match(request, { ignoreSearch: navigate });
+    if (cached) return cached;
+    const response = await fetch(request);                 // an example photo: kept for offline
+    if (response.ok && !navigate) await cache.put(request, response.clone());
+    return response;
+}
 
 /** The manifest's share_target posts the image here: park it, open the app on it. */
 async function receiveShare(request) {

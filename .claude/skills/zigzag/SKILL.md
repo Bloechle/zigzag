@@ -184,6 +184,11 @@ What it relies on:
   that a lambda in the same method reads.
 - The Java port must compile with `javac --release 11`: check it after any Java change
   (CI's JDK 11 job does too).
+- Each version is one whole cache, never a file refreshed alone: a returning visitor once had the new
+  `index.html` on an old `zigzag.js`, so nothing started, not even the reload meant to repair it. That
+  reload now lives in a plain script apart from the app's module. After a deploy, open the page in a
+  browser that knew the former version, not only in a fresh one. Locally, a file changed without a
+  `CACHE` bump is not seen: a private window, or « update on reload » in the devtools.
 - `sw.js` must stay at the root (Pages cannot set `Service-Worker-Allowed`). It installs
   the shell with `cache: 'reload'`: Pages serves `max-age=600`, and a plain `addAll` filled
   a new version's cache with the old files. Its `activate` keeps the `zigzag-shared` cache

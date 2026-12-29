@@ -348,6 +348,21 @@ async def main():
         c.ok(await page.evaluate(
             "caches.open('zigzag-shared').then(c => c.keys()).then(k => k.length)") == 0,
             "the parked image is released")
+        # files of two versions do not start: the page must bring the new one by itself
+        swap = """async ([from, to]) => {
+            const cache = await caches.open((await caches.keys()).find(k => /^zigzag-v/.test(k)));
+            const html = await (await cache.match('./')).text();
+            await cache.put('./', new Response(html.replace(from, to), { headers: { 'Content-Type': 'text/html' } }));
+        }"""
+        await page.evaluate(swap, ["./js/landing.js", "./js/older.js"])
+        await page.goto(url)
+        dead = await page.evaluate("!window.applyUpdate")
+        await page.evaluate(swap, ["./js/older.js", "./js/landing.js"])
+        async with page.expect_navigation():
+            await page.evaluate("navigator.serviceWorker.dispatchEvent(new Event('controllerchange'))")
+        await page.wait_for_function("document.getElementById('gpuStatus').textContent !== ''")
+        c.ok(dead, "a page that did not start reloads once the new version is in")
+
         httpd.shutdown()                  # a real outage: the server is gone
         httpd.server_close()
         await page.goto(url + "?source=pwa")

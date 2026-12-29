@@ -2,6 +2,12 @@
 
 Versions are shared by the three ports (Python, Java, JavaScript), which stay bit-identical. A minor version may change the default output; each entry says how to reproduce the previous one.
 
+## 1.7.5 — 2026-12-29
+
+**Same output as 1.7.4, bit for bit.**
+
+- Fixed: a visitor coming back after an update could find the demo empty and the buttons dead until the next reload, with the new page running on files of an older version. Each version is now cached and served whole, and a page that did not start reloads itself once the new version is in.
+
 ## 1.7.4 — 2026-12-29
 
 **Same output as 1.7.3, bit for bit.** A sharper demo.
