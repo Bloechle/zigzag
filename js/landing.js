@@ -150,7 +150,7 @@ function printPage(w, h, s, { headline, lead, print, stamp }) {
         : column(print, m, below + small, w - 2 * m, small, 700);
 
     penLoop(ctx, from + wordWidth / 2, m * 0.6 + big * 0.54, wordWidth * 0.56, big * 0.53, big * 0.035);
-    if (wide && h - end > big * 0.7) rubberStamp(ctx, stamp, w * 0.83, (end + h) / 2 - small * 0.7, Math.min(w * 0.2, (h - end) * 1.5));
+    if (wide && h - end > big * 0.5) rubberStamp(ctx, stamp, w * 0.83, (end + h) / 2 - small * 0.7, Math.min(w * 0.2, (h - end) * 1.5));
     else if (wide) rubberStamp(ctx, stamp, (under + w - m * 0.5) / 2, m * 0.6 + big * 1.56, Math.min(w - under - m * 1.6, big * 1.7));
     else rubberStamp(ctx, stamp, w * 0.68, h - m - w * 0.12, w * 0.4);
 

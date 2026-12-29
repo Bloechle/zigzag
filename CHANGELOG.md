@@ -8,7 +8,7 @@ Versions are shared by the three ports (Python, Java, JavaScript), which stay bi
 
 - The app offers Color again, and opens in it: the background goes, ink, pen and stamps keep their colors. Gray and B&W are one click away. The ports still default to `binary`.
 - The live demo shows it: a page with a blue pen and a red stamp, cleaned in color. A straight slanted line parts the photo from the output, and the hand moves more slowly.
-- A new logo: a Z folded from one colored ribbon.
+- A new logo: a Z whose colors swap across its own diagonal, the photo on one side, the clean page on the other.
 
 ## 1.7.2 — 2026-12-29
 

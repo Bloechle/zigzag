@@ -229,7 +229,7 @@ only while visible (IntersectionObserver), drifts when nobody moves it, stands s
 
 One night for the landing page and the tool: the tokens of `:root`, Outfit, pills, one filled blue
 button a screen. `assets/logo.svg` is the logo's one source; the three icon PNGs are rendered from
-it (the maskable one on the night, the Z at 62 %). Background removal comes first: the app opens in
+it (the maskable one full-bleed, without the frame, the Z at 86 %). Background removal comes first: the app opens in
 Color (the ports default to `binary`), the demo and the thumbnails show it; photo and output are
 parted by one straight slanted line, everywhere. `EXAMPLE_SETTINGS` in `index.html`: the settings each
 example opens with, chosen against the page as printed; an example photographed again needs its
