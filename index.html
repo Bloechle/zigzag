@@ -642,15 +642,10 @@ const page = ZigZag.process(imageData);</pre></div>
     const CPU_MAX_PIXELS = 4_000_000;
     const GPU_MAX_PIXELS = 12_000_000;
     const EXAMPLE = ' (example).jpg';     // the name an example opens under
-    // each example opens with the settings that bring its output closest to the page as it was
-    // printed: the hairlines of the tables and the boxes of the form need more ink than the default
+    // the automatic settings suit the examples too, but these two
     const EXAMPLE_SETTINGS = {
-        '01_letter': { thr: 50 },
-        '02_timetable': { thr: 50 },
+        '02_timetable': { thr: 40 },                         // hairlines paler than its text
         '03_manual': { mode: 'binary', specks: true },       // too pale to read in color
-        '04_form': { thr: 40 },
-        '05_study': { thr: 50 },
-        '06_poster': { thr: 50 },
     };
     const SPINNER_DELAY = 200;       // ms: quicker runs swap the result without a flash
 

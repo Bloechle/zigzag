@@ -102,9 +102,9 @@ SAME_AS_PORT = """async settings => {
 }"""
 
 
-# What index.html opens these two examples with (EXAMPLE_SETTINGS)
-LETTER = {"mode": "color", "thresholdOffset": 50}
-FORM = {"mode": "color", "thresholdOffset": 40}
+# What index.html opens these two examples with
+LETTER = {"mode": "color"}
+FORM = {"mode": "color"}
 
 
 # The share of black in the demo's output.
@@ -236,14 +236,19 @@ async def main():
         badge = await badge_with(page, "specks <")
         c.ok(await page.inner_text("#valSpecks") == "On", "Specks switch turns the despeckle on")
 
+        await page.evaluate("(s => { s.value = 0; s.dispatchEvent(new Event('input')); })(document.getElementById('slThr'))")
         await page.click("#btnReset")
         await page.wait_for_function(
             "!document.getElementById('infoBadge').textContent.includes('specks <')", timeout=120000)
-        c.ok(not await page.is_checked("#swSpecks") and await page.inner_text("#valThr") == "+50", "Reset restores the example's settings")
+        c.ok(not await page.is_checked("#swSpecks") and await page.inner_text("#valThr") == "0", "Reset restores the settings")
 
         await page.keyboard.press("Escape")
 
         # an example's settings are its own; the user's photo has theirs, and they are kept
+        await page.click("#btnHome")
+        await page.click("[data-example='02_timetable']")
+        await badge_with(page, "1318×")
+        c.ok(await page.inner_text("#valThr") == "+40", "an example opens with its own settings")
         await page.set_input_files("#fileGallery", os.path.join(ROOT, "examples", "06_poster.jpg"))
         await badge_with(page, "1390×")
         c.ok(await page.inner_text("#valThr") == "0"

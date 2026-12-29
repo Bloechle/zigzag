@@ -47,7 +47,7 @@ except Exception:
     cp = None
     HAS_GPU = False
 
-__version__ = '1.7.5'
+__version__ = '1.8.0'
 OTSU_CAP = 250
 MODES = ('binary', 'gray', 'color')
 MAX_SIZE = 2048     # keeps 255 * (size + 1)² inside the int32 box sums of the other ports
@@ -135,6 +135,21 @@ def otsu(hist):
     return min(OTSU_CAP, (thr + end) // 2)
 
 
+def soft_threshold(hist, thr):
+    """The threshold of the gray and color outputs, whose ink keeps its soft edge:
+    Otsu's (thr), raised to where the grain of the paper begins. Between the ink and
+    the paper the histogram is flat and low; it may rise to twice that level (the
+    median from thr // 2 to thr), over 5 levels at a time. On a dark, noisy photo
+    the grain begins at once, and the threshold stays where it is."""
+    n = [int(v) for v in hist]
+    near = [sum(n[max(0, t - 2):t + 3]) for t in range(256)]
+    flat = sorted(near[thr // 2:thr + 1])
+    limit = 2 * max(5, flat[(len(flat) - 1) // 2])
+    while thr < OTSU_CAP and near[thr + 1] <= limit:
+        thr += 1
+    return thr
+
+
 def _neighbor(a, axis, step, xp=np):
     """a shifted by one pixel along axis, edge-clamped: step -1 gives the
     previous row/column, +1 the next."""
@@ -173,6 +188,18 @@ def upsample_near_ink(fg, thr, y0, y1, xp=np):
     (am, bm), (a0, b0), (ap, bp) = column(xm), column(xs), column(xq)
     return (ys, xs, am * 0.25 + a0 * 0.75, a0 * 0.75 + ap * 0.25,
             bm * 0.25 + b0 * 0.75, b0 * 0.75 + bp * 0.25)
+
+
+def pale_mask(fg, thr, core):
+    """Pixels under thr that belong to no real ink (bool array): 8-connected
+    components of fg < thr without a pixel under core. The edge of a shadow is one;
+    the soft edge of a letter, or the pale stretch of a line, is not."""
+    ink = (fg < thr).astype(np.uint8)
+    n, labels = cv2.connectedComponents(ink, connectivity=8)
+    pale = np.ones(n, dtype=bool)
+    pale[labels[fg < core]] = False
+    pale[0] = False                                   # label 0 is the paper
+    return pale[labels]
 
 
 def despeckle_mask(fg, thr, min_area, auto_window=None):
@@ -307,10 +334,17 @@ def process(rgb, mode='binary', size=None, weight=90, upsample=True, backend=Non
         def host(a):
             return cp.asnumpy(a) if gpu else a
 
-        otsu_thr = otsu(host(hist))
-        thr = min(255, max(0, otsu_thr + threshold_offset))
+        hist = host(hist)
+        otsu_thr = otsu(hist)
+        base = otsu_thr if mode == 'binary' else soft_threshold(hist, otsu_thr)
+        thr, core = (min(255, max(0, t + threshold_offset)) for t in (base, otsu_thr))
         info = {'size': size, 'auto_size': auto, 'weight': weight, 'otsu': otsu_thr,
                 'threshold': thr, 'despeckle': despeckle, 'gamma': gamma, 'backend': backend}
+
+        # What the raised threshold lets in must hang on ink that Otsu's sees too.
+        if core < thr:
+            pale = pale_mask(host(fg), thr, core)
+            fg[xp.asarray(pale) if gpu else pale] = 255.0
 
         # Despeckle: ink components smaller than the area become paper. Done on the
         # 1x foreground, before any output: a removed speck's neighbours are all

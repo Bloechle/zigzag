@@ -2,6 +2,16 @@
 
 Versions are shared by the three ports (Python, Java, JavaScript), which stay bit-identical. A minor version may change the default output; each entry says how to reproduce the previous one.
 
+## 1.8.0 — 2026-12-29
+
+**Gray and color outputs change; binary does not, bit for bit.** Their ink keeps its soft edge.
+
+- The threshold was Otsu's, chosen to cut black from white: in gray and color it also cut the soft edge of every stroke, which came out thin, and broke pale lines. It now rises to where the grain of the paper begins, read in the histogram. Dark and noisy photos, where the grain begins at once, come out as before.
+- What the raised threshold lets in must be connected to ink that Otsu's sees too: the edge of a shadow is not, and stays out.
+- `info` tells both: `otsu`, and the `threshold` used. `threshold-offset` shifts both.
+- No option brings the former gray and color outputs back: stay on v1.7.5 for them.
+- Web app: the automatic settings now suit the examples; only two keep their own.
+
 ## 1.7.5 — 2026-12-29
 
 **Same output as 1.7.4, bit for bit.**

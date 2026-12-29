@@ -22,7 +22,7 @@
  *   const { data, width, height, info } = ZigZag.process(imageData, { mode: 'binary' });
  */
 
-const VERSION = '1.7.5';
+const VERSION = '1.8.0';
 // Opaque white / black as one 32-bit word each, built from bytes so the
 // value is right whatever the platform's endianness.
 const WHITE = new Uint32Array(new Uint8ClampedArray([255, 255, 255, 255]).buffer)[0];
@@ -150,6 +150,23 @@ function upsampleNearInk(fg, w, h, thr, emit) {
  * printed: dark ones (a pixel under FAINT * thr — sensor grain stays close to
  * the threshold), then those within o.size / 6 of a kept component (the dot of
  * an i, a comma, an accent).
+ */
+function despeckle(fg, w, h, thr, o) {
+    clean(fg, w, h, thr, o.despeckle, o.autoSpecks ? FAINT * thr : 0, o.autoSpecks ? Math.floor(o.size / 6) : 0);
+}
+
+/**
+ * Turns to paper, in place, what lies under thr and belongs to no real ink:
+ * 8-connected components of fg < thr without a pixel under core. The edge of a
+ * shadow is one; the soft edge of a letter, or the pale stretch of a line, is not.
+ */
+function dropPale(fg, w, h, thr, core) {
+    clean(fg, w, h, thr, 0x40000000, core, 0);
+}
+
+/**
+ * Turns to paper, in place, the components of fg < thr smaller than minArea, but
+ * those with a pixel under dark, and those within reach of a kept one (0: none).
  *
  * Union-find over runs: each horizontal run of ink is one node, joined to the runs of the row above that touch it (8-connectivity:
  * overlapping once widened by a pixel); a root holds its component's size as
@@ -158,8 +175,7 @@ function upsampleNearInk(fg, w, h, thr, emit) {
  * per node. Works on any numeric array (the CPU's Float64Array, the GPU's
  * Float32Array).
  */
-function despeckle(fg, w, h, thr, o) {
-    const minArea = o.despeckle, dark = o.autoSpecks ? FAINT * thr : 0;
+function clean(fg, w, h, thr, minArea, dark, reach) {
     const parent = new Int32Array(w * h);   // at a run's first pixel: parent run, or -size
     const find = i => {
         while (parent[i] >= 0) {
@@ -208,10 +224,10 @@ function despeckle(fg, w, h, thr, o) {
             }
         }
     };
-    if (o.autoSpecks) {
+    if (reach > 0) {
         const kept = new Uint8Array(w * h);
         eachRun((s, e) => { if (!isSpeck(s)) kept.fill(1, s, e); });
-        const near = ZigZag.boxSum(kept, w, h, Math.floor(o.size / 6));
+        const near = ZigZag.boxSum(kept, w, h, reach);
         eachRun((s, e) => {
             for (let i = s; i < e; i++) if (near[i] > 0) { parent[find(s)] = -minArea; break; }
         });
@@ -333,6 +349,30 @@ class ZigZag {
         return Math.min(OTSU_CAP, (thr + end) >> 1);
     }
 
+    /** The threshold of the gray and color outputs, whose ink keeps its soft edge:
+     *  Otsu's, raised to where the grain of the paper begins. Between the ink and the paper the histogram is flat and low; it
+     *  may rise to twice that level (the median from otsu / 2 to otsu), over 5 levels
+     *  at a time. On a dark, noisy photo the grain begins at once, and the threshold
+     *  stays where it is. */
+    static softThreshold(hist, otsu) {
+        const near = Array.from({ length: 256 }, (_, t) => {
+            let sum = 0;
+            for (let i = Math.max(0, t - 2); i <= Math.min(255, t + 2); i++) sum += hist[i];
+            return sum;
+        });
+        const flat = near.slice(otsu >> 1, otsu + 1).sort((a, b) => a - b);
+        const limit = 2 * Math.max(5, flat[(flat.length - 1) >> 1]);
+        let thr = otsu;
+        while (thr < OTSU_CAP && near[thr + 1] <= limit) thr++;
+        return thr;
+    }
+
+    /** [the output's threshold, the one real ink is under], the offset added. */
+    static thresholds(hist, otsu, { mode, thresholdOffset }) {
+        const base = mode === 'binary' ? otsu : ZigZag.softThreshold(hist, otsu);
+        return [base, otsu].map(t => Math.min(255, Math.max(0, t + thresholdOffset)));
+    }
+
     /** Binary output at 2x, stored as 32-bit words. */
     static #upsampleBinarize(fg, w, h, thr) {
         const W = w * 2;
@@ -438,8 +478,11 @@ class ZigZag {
     static finish(fg, hist, rgba, w, h, o) {
         const n = w * h;
         const otsu = ZigZag.otsu(hist);
-        const thr = Math.min(255, Math.max(0, otsu + o.thresholdOffset));
+        const [thr, core] = ZigZag.thresholds(hist, otsu, o);
         const info = { size: o.size, autoSize: o.auto, weight: o.weight, otsu, threshold: thr, despeckle: o.despeckle, gamma: o.gamma };
+
+        // What the raised threshold lets in must hang on ink that Otsu's sees too.
+        if (core < thr) dropPale(fg, w, h, thr, core);
 
         // Despeckle: ink components smaller than the area become paper. Done on
         // the 1x foreground, before any output: a removed speck's neighbours are
@@ -488,4 +531,4 @@ class ZigZag {
     }
 }
 
-export { ZigZag, MODES, DEFAULTS, GRAY_GAMMA, VERSION, autoSize, autoDespeckle, despeckle, resolveOptions, gammaCurve, applyGamma };
+export { ZigZag, MODES, DEFAULTS, GRAY_GAMMA, VERSION, autoSize, autoDespeckle, despeckle, dropPale, resolveOptions, gammaCurve, applyGamma };

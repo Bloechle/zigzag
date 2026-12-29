@@ -26,7 +26,7 @@ ZigZag was published at ACM DocEng 2024, where it received the [Best Paper Award
 
 ![Three photographed pages, in a shadow, on crumpled paper and under a flash: the photo left of the line, its background removed right of it](assets/before-after.jpg)
 
-[`examples/`](examples/) holds six document photos and their default outputs (`*_ZZ.png`): a [letter](examples/01_letter.jpg) in a shadow, a [timetable](examples/02_timetable.jpg), a [manual](examples/03_manual.jpg) in weak toner, a [form](examples/04_form.jpg) on crumpled paper, a [revision sheet](examples/05_study.jpg) with highlighter and a stamp, a [notice](examples/06_poster.jpg) under a flash. The web app opens each with settings chosen for it: `--mode=color --threshold-offset=50` brings back the hairlines of the timetable. The texts are our own and the photographs simulated, so they can be shared under the repository's licence.
+[`examples/`](examples/) holds six document photos and their default outputs (`*_ZZ.png`): a [letter](examples/01_letter.jpg) in a shadow, a [timetable](examples/02_timetable.jpg), a [manual](examples/03_manual.jpg) in weak toner, a [form](examples/04_form.jpg) on crumpled paper, a [revision sheet](examples/05_study.jpg) with highlighter and a stamp, a [notice](examples/06_poster.jpg) under a flash. The automatic settings suit them; `--mode=color --threshold-offset=40` brings back the timetable's palest hairlines. The texts are our own and the photographs simulated, so they can be shared under the repository's licence.
 
 ## Quick start
 
@@ -119,6 +119,8 @@ WebGPU computes in float32, so a few gray or color pixels in ten million may dif
 
 The means are running sums on integers, so the cost does not depend on the window size. By default the window follows the image, one per 45 pixels of diagonal: `clamp(round(diagonal / 45), 20, 250)`, that is 35 px for a 900×1273 page and 111 px for a 12 MP photo.
 
+**Gray and color keep the soft edge of the ink.** Their threshold rises from Otsu's to where the grain of the paper begins, read in the histogram: thin strokes and hairlines come out whole. On a dark, noisy photo the grain begins at once and nothing changes. What only the raised threshold sees is kept when it hangs on ink that Otsu's sees too, so the edge of a shadow is not.
+
 Two refinements come after the paper: the output is thresholded at twice the resolution (binary), or that finer mask is averaged back to antialias the edges (gray, color); and `despeckle auto` removes components smaller than `size² / 225` pixels unless they look printed, meaning dark, or close to a larger component like the dot of an i.
 
 **Known limit.** The inside of a dark area much larger than the window, such as a black banner, has no paper around it and may turn white. A larger `size` helps.
@@ -129,9 +131,9 @@ Two refinements come after the paper: the output is thresholded at twice the res
 
 | | binary | gray | color |
 |---|---|---|---|
-| Python | 125 | 130 | 165 |
-| Java | 145 | 155 | 330 |
-| JavaScript | 265 | 280 | 390 |
+| Python | 125 | 150 | 190 |
+| Java | 145 | 190 | 350 |
+| JavaScript | 265 | 330 | 440 |
 
 These are the best of ten runs in one process, as in a batch: a single command also pays for starting up, about half a second in Python and two in Java. Python and Java use every core. So does the web app, in workers; the JavaScript module alone runs on one.
 

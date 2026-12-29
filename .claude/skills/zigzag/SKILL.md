@@ -24,6 +24,14 @@ kept. Moving a fact across that line is Jean-Luc's decision, never a side effect
    window), else `min(255, gray × 256 / max(1, mean_bg))`.
 4. Otsu on the `fg` histogram with a 10 % margin crop, first maximum — or the middle of
    the empty levels that follow it — capped at 250; plus `threshold_offset`, clamped to 0–255.
+   Gray and color (since 1.8): `soft_threshold` raises it from Otsu's (`core`) to where the paper's
+   grain begins: 5-level sums of the histogram, while they stay ≤ 2 × their median over
+   `[otsu // 2, otsu]` (at least 5), capped at 250; the offset is added to both. Then
+   `pale_mask` / `dropPale` turns to paper the components of `fg < thr` without a pixel under
+   `core`. Integers only, so parity costs nothing; both share the despeckle's run labelling
+   (`clean`). A fixed offset is NOT the answer: it brings the grain of dark photos back. Nor is the
+   raised threshold alone: the edge of a hard shadow came out as gray smudges (the live demo showed
+   it, its own hand shadow being the hardest case: hence its `thresholdOffset: -40`).
 5. Despeckle (off by default since 1.4): 8-connected components of `fg < thr` smaller
    than the area become 255; with `auto`, only those that are faint and isolated.
 6. Output: binary (2× by default), gray or color, all three from the cleaned `fg`.
@@ -238,7 +246,7 @@ it (the maskable one full-bleed, without the frame, the Z at 86 %). Background r
 Color (the ports default to `binary`), the demo and the thumbnails show it; photo and output are
 parted by one straight slanted line, everywhere. The demo (`js/landing.js`, `pace`) starts at 0.42 MP and climbs
 to the screen's resolution while a frame stays under `SMOOTH`; a software WebGPU is dropped for the
-worker. Its ink stays at the automatic threshold and its window at 1.2 × automatic: above, the shadow's edge
+worker. Its `thresholdOffset` is -40 and its window 1.2 × automatic: above, the shadow's edge
 comes out as smudges. With reduced motion it is sharp at once and never adapts (the film uses that).
 `EXAMPLE_SETTINGS` in `index.html`: the settings each
 example opens with, chosen against the page as printed; an example photographed again needs its

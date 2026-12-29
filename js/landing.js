@@ -17,7 +17,7 @@ const BUDGETS = [0.42e6, 0.7e6, 1.1e6, 1.7e6, 2.6e6, 3.8e6];     // pixels per f
 const SMOOTH = 60, SLOW = 90;    // ms a frame: more pixels while they fit in the first, fewer past the second
 const FACE = 'Besley, Georgia, serif';
 const PAPER = '#f1eee7', INK = '#56555b';           // a photo's ink is a gray, never black
-const LOOK = { mode: 'color', gamma: 1.6 };     // the gray ink of a photo, brought back to dark
+const LOOK = { mode: 'color', gamma: 1.6, thresholdOffset: -40 };    // the gray ink of a photo, brought back to dark; the hand's hard shadow kept out
 const PEN = '#4660b8', STAMP = '#c4524c';
 
 /** Deterministic noise: the page has the same grain on every visit. */

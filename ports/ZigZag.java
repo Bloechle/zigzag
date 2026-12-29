@@ -29,12 +29,13 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.Arrays;
 import java.util.Locale;
 import java.util.stream.IntStream;
 
 public class ZigZag {
 
-    public static final String VERSION = "1.7.5";
+    public static final String VERSION = "1.8.0";
     public static final int OTSU_CAP = 250;
     /** Options.size / Options.despeckle value that selects the automatic rule. */
     public static final int AUTO = -1;
@@ -335,6 +336,22 @@ public class ZigZag {
         return Math.min(OTSU_CAP, (thr + end) / 2);
     }
 
+    /** The threshold of the gray and color outputs, whose ink keeps its soft edge:
+     *  Otsu's (thr), raised to where the grain of the paper begins. Between the ink
+     *  and the paper the histogram is flat and low; it may rise to twice that level
+     *  (the median from thr / 2 to thr), over 5 levels at a time. On a dark, noisy
+     *  photo the grain begins at once, and the threshold stays where it is. */
+    static int softThreshold(int[] hist, int thr) {
+        int[] near = new int[256];
+        for (int t = 0; t < 256; t++)
+            for (int i = Math.max(0, t - 2); i <= Math.min(255, t + 2); i++) near[t] += hist[i];
+        int[] flat = Arrays.copyOfRange(near, thr / 2, thr + 1);
+        Arrays.sort(flat);
+        long limit = 2L * Math.max(5, flat[(flat.length - 1) / 2]);
+        while (thr < OTSU_CAP && near[thr + 1] <= limit) thr++;
+        return thr;
+    }
+
     /** Center-aligned 2x bilinear upsampling fused with thresholding. At
      *  exactly 2x every output sample sits at -0.25 / +0.25 of a source pixel,
      *  so each source row yields two output rows from constant 0.25 / 0.75
@@ -451,13 +468,19 @@ public class ZigZag {
 
         // Otsu threshold on the foreground histogram (10% margin crop),
         // optionally shifted by the manual offset
-        int otsuThr = otsu(histogram(fg, w, h, 10));
-        int thr = (int) Math.min(255, Math.max(0, (long) otsuThr + opts.thresholdOffset));
+        int[] hist = histogram(fg, w, h, 10);
+        int otsuThr = otsu(hist);
+        int base = opts.mode.equals("binary") ? otsuThr : softThreshold(hist, otsuThr);
+        int thr = (int) Math.min(255, Math.max(0, (long) base + opts.thresholdOffset));
+        int core = (int) Math.min(255, Math.max(0, (long) otsuThr + opts.thresholdOffset));
         info.otsu = otsuThr;
         info.threshold = thr;
         info.despeckle = minArea;
         info.gamma = gamma;
         byte[] curve = gammaCurve(gamma);
+
+        // What the raised threshold lets in must hang on ink that Otsu's sees too.
+        if (core < thr) dropPale(fg, w, h, thr, core);
 
         // Despeckle: ink components smaller than the area become paper. Done on
         // the 1x foreground, before any output: a removed speck's neighbours are
@@ -530,14 +553,26 @@ public class ZigZag {
      *  paper (255). The automatic rule, given the window size (else 0), spares
      *  those that look printed: dark ones (a pixel under FAINT * thr - sensor
      *  grain stays close to the threshold), then those within size / 6 of a kept
-     *  component (the dot of an i, a comma, an accent).
+     *  component (the dot of an i, a comma, an accent). */
+    static void despeckle(double[] fg, int w, int h, int thr, int minArea, int autoWindow) {
+        clean(fg, w, h, thr, minArea, autoWindow > 0 ? FAINT * thr : 0, autoWindow / 6);
+    }
+
+    /** Turns to paper, in place, what lies under thr and belongs to no real ink:
+     *  8-connected components of fg < thr without a pixel under core. The edge of a
+     *  shadow is one; the soft edge of a letter, or the pale stretch of a line, is not. */
+    static void dropPale(double[] fg, int w, int h, int thr, int core) {
+        clean(fg, w, h, thr, 0x40000000, core, 0);
+    }
+
+    /** Turns to paper, in place, the components of fg < thr smaller than minArea, but
+     *  those with a pixel under dark, and those within reach of a kept one (0: none).
      *
      *  Union-find over runs: each horizontal run of ink is one node, joined to the runs of the row above that touch it (8-connectivity:
      *  overlapping once widened by a pixel); a root holds its component's size
      *  as a negative number. Components are unique, so the result is the same
      *  as any other labelling - a run per node just makes far fewer unions. */
-    static void despeckle(double[] fg, int w, int h, int thr, int minArea, int autoWindow) {
-        double dark = autoWindow > 0 ? FAINT * thr : 0;
+    private static void clean(double[] fg, int w, int h, int thr, int minArea, double dark, int reach) {
         int[] parent = new int[w * h];   // at a run's first pixel: parent run, or -size
         int[][] above = { new int[w], new int[w] }, row = { new int[w], new int[w] };
         int na = 0;
@@ -556,12 +591,12 @@ public class ZigZag {
             int[][] t = above; above = row; row = t;
             na = nr;
         }
-        if (autoWindow > 0) {
+        if (reach > 0) {
             byte[] kept = new byte[w * h];
             eachRun(fg, w, h, thr, (from, to) -> {
                 if (-parent[find(parent, from)] >= minArea) java.util.Arrays.fill(kept, from, to, (byte) 1);
             });
-            int[] near = boxSum(kept, w, h, autoWindow / 6, new int[w * h], new int[w * h]);
+            int[] near = boxSum(kept, w, h, reach, new int[w * h], new int[w * h]);
             eachRun(fg, w, h, thr, (from, to) -> {
                 for (int i = from; i < to; i++) {
                     if (near[i] > 0) { parent[find(parent, from)] = -minArea; break; }
