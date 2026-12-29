@@ -287,7 +287,7 @@ async def main():
 
         await cpu_page.click("#btnNew")     # New, then a new image, while a run is in flight
         await cpu_page.click("[data-example='01_letter']")
-        await cpu_page.wait_for_function("!document.getElementById('spinner').classList.contains('hidden')")
+        await cpu_page.wait_for_function("document.getElementById('landing').classList.contains('hidden')", polling="raf")   # its run has just begun
         await cpu_page.click("#btnNew")
         await cpu_page.click("[data-example='01_letter']")
         badge = await badge_with(cpu_page, " ms")
