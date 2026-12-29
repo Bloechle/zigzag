@@ -4,9 +4,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <meta name="description" content="Clean up document photos: remove shadows and uneven lighting, entirely in your browser. ZigZag — ACM DocEng'24.">
+    <meta name="description" content="Background removal for document photos and scans, in color, gray or black and white (binarization). Shadows go, ink and colors stay. Free, no AI, nothing is uploaded.">
     <meta property="og:title" content="ZigZag — Document background removal">
-    <meta property="og:description" content="Remove shadows and uneven lighting from document photos. 100% in-browser, nothing leaves your device.">
+    <meta property="og:description" content="Shadows and background go, ink and colors stay. No AI, no upload: a 9 KB algorithm, on your device.">
     <meta property="og:image" content="https://bloechle.github.io/zigzag/assets/before-after.jpg">
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
@@ -108,6 +108,7 @@
             #btnGallery:hover { background: var(--blue-hover); }
         }
         .landing-hint, #gpuStatus, #liveStatus { color: var(--mist); font-size: .92rem; }
+        .lead strong { display: block; margin-top: 4px; font-weight: 600; color: var(--moon); }
         .landing-hint { margin-top: 12px; }
 
         .sheet-demo {
@@ -159,7 +160,7 @@
             .landing-buttons { margin-top: 14px; }
             .btn-primary, .btn-secondary { padding-block: 11px; }
             .landing-hint { display: none; }
-            .sheet-demo { margin-top: 20px; height: clamp(300px, 100svh - 8vh - 212px, 620px); }
+            .sheet-demo { margin-top: 20px; height: clamp(300px, 100svh - 8vh - 246px, 620px); }
         }
         @media (max-width: 560px) {
             .top a[href^="#"] { display: none; }
@@ -387,7 +388,8 @@
 
         <div class="hero wrap">
             <h1>Photos of documents, <span>made clean.</span></h1>
-            <p class="lead">Shadows and background go, ink and colors stay. On your device: nothing is uploaded.</p>
+            <p class="lead">Background removal for documents, in color, gray or pure black and white (binarization).
+                <strong>No AI, no upload: a 9 KB algorithm, on your device.</strong></p>
             <div class="landing-buttons">
                 <button id="btnCamera" class="btn-primary">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
@@ -429,7 +431,7 @@
     <section class="about steps-night">
         <div class="wrap">
             <h2 id="method-title">It looks for the paper, not for the ink</h2>
-            <p>The four pictures follow the shadow on the page above. No model and no training: two running means and one threshold.</p>
+            <p>The four pictures follow the shadow on the page above. No neural network, no training: two running means and one threshold. It never redraws a letter: what you read was on the page.</p>
             <ol class="method" id="method">
                 <li><canvas aria-hidden="true"></canvas><h3>The photo</h3><p>Paper in the shadow is as dark as ink in the light. No single threshold can be right.</p></li>
                 <li><canvas aria-hidden="true"></canvas><h3>Find the paper</h3><p>A pixel nearly as bright as its surroundings is paper. The rest, in blue, is set aside.</p></li>

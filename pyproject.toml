@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "zigzag-binarization"
-description = "Document image binarization and background removal for photos under uneven light (ACM DocEng 2024)"
+description = "Background removal and binarization of document photos under uneven light, without machine learning (ACM DocEng 2024)"
 readme = "README.md"
 license = "AGPL-3.0-only"
 license-files = ["LICENSE"]

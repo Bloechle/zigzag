@@ -2,7 +2,7 @@
     "id": "./",
     "name": "ZigZag — Document background removal",
     "short_name": "ZigZag",
-    "description": "Remove shadows and uneven lighting from document photos. Runs entirely in your browser.",
+    "description": "Background removal for document photos: shadows go, ink and colors stay. No AI, nothing is uploaded.",
     "lang": "en",
     "dir": "ltr",
     "start_url": ".",

@@ -2,6 +2,12 @@
 
 Versions are shared by the three ports (Python, Java, JavaScript), which stay bit-identical. A minor version may change the default output; each entry says how to reproduce the previous one.
 
+## 1.9.2 — 2026-12-29
+
+The outputs do not change.
+
+- The app and the README say first what ZigZag is: background removal and binarization, without AI, in 9 KB.
+
 ## 1.9.1 — 2026-12-29
 
 The outputs do not change.

@@ -1,7 +1,7 @@
 {
   "name": "zigzag-binarization",
-  "version": "1.9.1",
-  "description": "Document image binarization and background removal for photos under uneven light (ACM DocEng 2024)",
+  "version": "1.9.2",
+  "description": "Background removal and binarization of document photos under uneven light, without machine learning (ACM DocEng 2024)",
   "type": "module",
   "exports": {
     ".": "./js/zigzag.js",

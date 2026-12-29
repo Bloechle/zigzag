@@ -4,7 +4,8 @@
 
 <p align="center">
 <b>Removes the background of document photos, whatever the light: the ink and its colors stay.</b><br>
-In color, in gray, or down to pure black and white (binarization). No machine learning: one small file per language.
+In color, in gray, or down to pure black and white (binarization).<br>
+<b>No AI: a 9 KB algorithm</b>, one file per language.
 </p>
 
 <p align="center">
@@ -124,6 +125,14 @@ The means are running sums on integers, so the cost does not depend on the windo
 Two refinements come after the paper: the output is thresholded at twice the resolution (binary), or that finer mask is averaged back to antialias the edges (gray, color); and `despeckle auto` removes components smaller than `size² / 225` pixels unless they look printed, meaning dark, or close to a larger component like the dot of an i.
 
 **Known limit.** The inside of a dark area much larger than the window, such as a black banner, has no paper around it and may turn white. A larger `size` helps.
+
+## Why no neural network?
+
+Because the page does not need one. ZigZag is two running means and one threshold:
+
+- **Light.** The whole JavaScript port is 25 KB, 9 KB compressed. No model to download, no training, no GPU needed (WebGPU only makes it faster).
+- **Faithful.** It never redraws a character: what you read was on the page. That matters on an invoice, a contract or an exam.
+- **Predictable.** The same photo gives the same output, bit for bit in Python, Java and JavaScript, and every step can be explained.
 
 ## Speed
 
