@@ -3,7 +3,7 @@
 // Strategy: stale-while-revalidate (instant load, background refresh).
 // Bump CACHE on every deploy to force a full refresh.
 
-const CACHE = 'zigzag-v24';
+const CACHE = 'zigzag-v25';
 const SHARED = 'zigzag-shared';   // an image shared to the app, until index.html takes it
 const SHELL = [
     './',
@@ -11,6 +11,8 @@ const SHELL = [
     'js/zigzag.js',
     'js/zigzag-gpu.js',
     'js/zigzag-worker.js',
+    'js/landing.js',
+    'assets/fonts/besley.woff2',
     'manifest.json',
     'assets/zigzag-logo.png',
     ...['01_letter', '02_timetable', '03_manual', '04_form', '05_study', '06_poster'].map(n => `assets/examples/${n}.jpg`),

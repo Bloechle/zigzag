@@ -1,4 +1,6 @@
-<h1 align="center"><img src="assets/zigzag-logo.png" alt="" width="72"><br>ZigZag</h1>
+<h1 align="center">ZigZag</h1>
+
+<p align="center"><a href="https://bloechle.github.io/zigzag/"><img src="assets/demo.webp" width="100%" alt="The live demo: the shadow of a hand holding a phone moves over a printed page. Left of a zigzag line is the photo, right of it ZigZag's output, which stays clean."></a></p>
 
 <p align="center">
 <b>Turns photos of documents into clean black on white, whatever the light.</b><br>
@@ -6,7 +8,7 @@ Document image binarization and background removal — no machine learning, no d
 </p>
 
 <p align="center">
-<a href="https://bloechle.github.io/zigzag/"><b>▶ Try it in your browser</b></a> ·
+<a href="https://bloechle.github.io/zigzag/"><b>▶ Move the shadow yourself</b></a> ·
 <a href="https://doi.org/10.1145/3685650.3685661">Paper</a> ·
 <a href="CHANGELOG.md">Changelog</a> ·
 <a href="#citation">Cite</a>
@@ -17,8 +19,6 @@ Document image binarization and background removal — no machine learning, no d
 <a href="https://github.com/Bloechle/zigzag/actions/workflows/app.yml"><img src="https://github.com/Bloechle/zigzag/actions/workflows/app.yml/badge.svg" alt="app"></a>
 <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue" alt="AGPL-3.0"></a>
 </p>
-
-![Three photographed pages, in a shadow, on crumpled paper and under a flash: the photo above the diagonal, ZigZag's output below](assets/before-after.jpg)
 
 ZigZag was published at ACM DocEng 2024, where it received the [Best Paper Award](https://www.acm.org/conferences/best-paper-awards-2024). This repository holds its three implementations, **Python, Java and JavaScript, which give the same output bit for bit**, a WebGPU accelerator, and a web app that works offline and never uploads anything.
 
@@ -128,13 +128,15 @@ These are the best of ten runs in one process, as in a batch: a single command a
 
 ## Web app
 
-[bloechle.github.io/zigzag](https://bloechle.github.io/zigzag/) is this repository's `index.html`, published as is. Take, drop, paste or share a photo, compare before and after, tune, save. Everything runs on your device, with [WebGPU where your browser has it](https://github.com/gpuweb/gpuweb/wiki/Implementation-Status) and on every core otherwise; installed, it works offline. To run it locally:
+[bloechle.github.io/zigzag](https://bloechle.github.io/zigzag/) is this repository's `index.html`, published as is. Its first page is a live demo: the shadow follows your pointer and every frame goes through ZigZag. Then take, drop, paste or share a photo, compare before and after, tune, save. Everything runs on your device, with [WebGPU where your browser has it](https://github.com/gpuweb/gpuweb/wiki/Implementation-Status) and on every core otherwise; installed, it works offline. To run it locally:
 
 ```sh
 python -m http.server       # then open http://localhost:8000
 ```
 
 ## Examples
+
+![Three photographed pages, in a shadow, on crumpled paper and under a flash: the photo left of the zigzag, the output right of it](assets/before-after.jpg)
 
 [`examples/`](examples/) holds six document photos and their default outputs (`*_ZZ.png`): a [letter](examples/01_letter.jpg) in a shadow, a [timetable](examples/02_timetable.jpg), a [manual](examples/03_manual.jpg) in weak toner, a [form](examples/04_form.jpg) on crumpled paper, a [revision sheet](examples/05_study.jpg) with highlighter and a stamp (try `-m color`), a [notice](examples/06_poster.jpg) under a flash. The texts are our own and the photographs simulated, so they can be shared under the repository's licence.
 

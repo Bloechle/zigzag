@@ -4,7 +4,7 @@
 Regenerate everything made from the example photos, at the current defaults:
 
     examples/*_ZZ.png         the outputs
-    assets/examples/*.jpg     the web app's thumbnails, photo above the diagonal, output below
+    assets/examples/*.jpg     the web app's thumbnails, photo left of the zigzag, output right
     assets/before-after.jpg   the picture of the README and of link previews (1200 x 630)
 
     python tools/visuals.py
@@ -21,16 +21,20 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "ports"))
 from zigzag import process, read_rgb, write_png  # noqa: E402
 
-THUMB = 144         # shown at 48 CSS px, sharp on a 3x phone
+THUMB = (360, 400)
 HERO = ("01_letter", "04_form", "06_poster")
 
 
+ZIGZAG = ((.74, 0), (.40, .30), (.66, .52), (.32, .80), (.56, 1))     # the logo's stroke, as in js/landing.js
+
+
 def split(photo, result):
-    """photo where it lies left of the top-right to bottom-left diagonal, result elsewhere."""
+    """photo left of the zigzag, result right of it."""
     h, w = photo.shape[:2]
-    y, x = np.mgrid[0:h, 0:w]
-    out = np.where((x / w + y / h < 1)[..., None], photo, result).astype(np.uint8)
-    cv2.line(out, (w, 0), (0, h), (0, 83, 147), max(2, w // 120), cv2.LINE_AA)
+    line = np.array([(x * w, y * h) for x, y in ZIGZAG], np.int32)
+    left = cv2.fillPoly(np.zeros((h, w), np.uint8), [np.vstack([line, [[0, h], [0, 0]]])], 1)
+    out = np.where(left[..., None] > 0, photo, result).astype(np.uint8)
+    cv2.polylines(out, [line], False, (0, 83, 147), max(3, w // 90), cv2.LINE_AA)
     return out
 
 
@@ -49,9 +53,12 @@ def main():
         write_png(os.path.join(ROOT, "examples", stem + "_ZZ.png"), result)
         result = cv2.cvtColor(result, cv2.COLOR_GRAY2RGB)
 
-        side = min(photo.shape[:2])         # the top square of the page
-        shrink = lambda a, k, size: cv2.resize(a[:k * side, :k * side], size, interpolation=cv2.INTER_AREA)
-        save_jpg(f"examples/{stem}.jpg", split(shrink(photo, 1, (THUMB, THUMB)), shrink(result, 2, (THUMB, THUMB))))
+        side = min(photo.shape[:2])
+        part = int(side * 0.62)             # its top left, large enough to read
+        inset = int(side * 0.06)
+        crop = lambda a, k: cv2.resize(a[k * inset:k * (inset + part * THUMB[1] // THUMB[0]), k * inset:k * (inset + part)],
+                                       THUMB, interpolation=cv2.INTER_AREA)
+        save_jpg(f"examples/{stem}.jpg", split(crop(photo, 1), crop(result, 2)), 74)
 
         if stem in HERO:
             w, h = 380, 590

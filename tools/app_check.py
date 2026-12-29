@@ -99,6 +99,15 @@ SAME_AS_PORT = """async weight => {
 }"""
 
 
+# The share of black in the demo's output.
+DEMO_INK = """() => {
+    const c = document.querySelector('#demo .clean');
+    const px = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    let n = 0;
+    for (let i = 0; i < px.length; i += 4) n += px[i] === 0;
+    return n / (px.length / 4);
+}"""
+
 SET_WEIGHT = """index => {
     const slider = document.getElementById('slWeight');
     slider.value = index;
@@ -173,6 +182,17 @@ async def main():
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.on("console", lambda m: m.type == "error" and errors.append(m.text))
         await page.goto(url + "index.html")
+
+        # the live demo: the output stays the same page while the shadow crosses it
+        await page.wait_for_function("document.getElementById('liveStatus').textContent.includes('ms')")
+        ink = []
+        for x in (60, 330):
+            await page.mouse.move(x, 200)
+            await page.wait_for_timeout(1500)
+            ink.append(await page.evaluate(DEMO_INK))
+        c.ok(min(ink) > 0.02 and max(ink) / min(ink) < 1.1, f"live demo: ink {ink[0]:.3f}, {ink[1]:.3f} with the shadow elsewhere")
+        c.ok(await page.evaluate("document.getElementById('landing').scrollWidth") <= 390, "the landing page fits a phone")
+
         # settings saved by 1.1 (Window still on the old 30 px default) move to Auto;
         # a Color mode saved before 1.3.6 (the app no longer offers it) opens in B&W;
         # Specks saved On (the default before 1.4) starts Off

@@ -2,6 +2,15 @@
 
 Versions are shared by the three ports (Python, Java, JavaScript), which stay bit-identical. A minor version may change the default output; each entry says how to reproduce the previous one.
 
+## 1.7.1 — 2026-12-29
+
+**Same output as 1.7.0, bit for bit.** The demo.
+
+- Web app: the landing page is a live demo. Its title is printed on a sheet in bad light, the shadow of a hand holding a phone follows the pointer, and every frame goes through ZigZag; below, the steps of the method on the same frame. Installed, the app keeps to the tool.
+- The example `03_manual.jpg` is photographed again: weak toner still, without the grain its shadow left in the output.
+- README: opens on the demo, filmed by `tools/clip.py`.
+- The landing page's typeface is Besley, under the SIL Open Font License (`assets/fonts/OFL.txt`).
+
 ## 1.7.0 — 2026-12-29
 
 **Default output changed on clean two-level pages only, which came out blank; no option brings that back. Photos are unchanged, bit for bit** (the six examples are the proof). After a full audit.
