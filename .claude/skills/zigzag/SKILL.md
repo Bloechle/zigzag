@@ -53,7 +53,8 @@ three modes and both resolutions.
   component that is kept (box sum of the kept mask > 0). Both are needed: dot leaders are
   dark but isolated, the i-dots of a blurred photo faint but close to their stem. The size
   alone (the default of 1.2–1.3) ate i-dots, which is why the default went off (Jean-Luc's
-  call, 2026-10-18); making the 1.7 rule the default again is his call too.
+  call, 2026-10-18), low-resolution photos included. Reviewed for 1.7 and kept off (2026-12-29):
+  the new rule spares nearly every dot, not every one, and ordinary photos gain nothing from it.
   Given as a number, the area removes every smaller component.
   Conventions: Python `None`/`'auto'`, Java `AUTO`, JS `'auto'` (JS `null` = default 0).
 
