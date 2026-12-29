@@ -331,7 +331,8 @@ async def main():
             c.ok(await tab.evaluate("(p => p.scrollWidth <= p.clientWidth)(document.getElementById('sheetPanel'))"),
                  "the settings fit their panel")
             await tab.click("[data-mode=gray]")
-            c.ok(await saved(tab) == ("04_form (example)_ZZ.png", (1266, 1750)), "Save saves the gray output")
+            name, size = await saved(tab)           # some WebKit builds write _ for the space
+            c.ok(name.replace("_(", " (") == "04_form (example)_ZZ.png" and size == (1266, 1750), f"Save saves the gray output: {name}, {size}")
             c.ok(not tab_errors, "no page errors" + (f": {tab_errors}" if tab_errors else ""))
             await other.close()
 
