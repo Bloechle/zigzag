@@ -139,45 +139,35 @@ function printPage(w, h, s, { headline, lead, print }) {
     return c;
 }
 
-const SPRITE = 512, UNIT = 0.5;              // the shadow's canvas, and its pixels per unit
-const PHONE = { x: 190, y: 190, h: 206 };    // the phone's centre and height, in units
+/** The outline of a right hand holding a phone, in millimetres from the phone's
+ *  centre: a rigged 3D hand posed around a 75 x 155 mm phone, projected, its arm
+ *  sleeved. The hand is the generic hand of WebXR Input Profiles (MIT License,
+ *  Copyright (c) 2019 Amazon). */
+const HAND = `-21.9,-79.2 -24.1,-76.5 -25.1,-73.5 -35.1,-16.9 -36,-15.8 -36.9,-15.6 -43.6,-18.6 -48.8,-18.9
+    -53,-16.1 -55.2,-11.5 -55.1,-9.2 -54,-6.8 -50.2,-4.9 -40,4.4 -39.4,5.5 -39.8,8.1 -40.5,8.8 -41.8,8.4
+    -50.2,0.6 -55.8,-3.4 -63.6,-7.8 -67.4,-8.9 -69.9,-8.9 -73.4,-6.9 -75.9,-4.4 -77.9,-0.5 -77.6,1.6
+    -76.6,3.8 -75.5,4.6 -70.4,6.5 -59.2,15.8 -47.8,26.9 -45.8,30 -45.9,31.6 -46.6,32.2 -47.6,32.2
+    -49.2,31.5 -64.4,21.4 -78.4,17 -80.9,17.6 -84.2,20 -86.9,25.6 -86.9,27.5 -85.2,31 -83.5,31.8
+    -78.5,32.4 -70.2,36.1 -54,47.6 -52.6,49 -52.2,50.8 -53,51.5 -54.8,51 -64.6,44.4 -72.4,42.2
+    -76.8,41.9 -80.1,44 -82.4,47.4 -83.6,51.4 -83.6,52.9 -82.9,54.4 -81,55.6 -78.8,56.1 -74.1,55.4
+    -70.5,57.2 -59.8,67.2 -52.9,75.4 -46.6,81.8 -30.2,97 -15.4,107.9 3.8,117.8 8.1,121.5 15.6,129.5
+    17.2,131.9 17.1,134.6 17.9,136.1 37,159.8 37.2,161.6 35.1,164.2 35.2,165.8 412.8,633.1 415,636
+    415.4,637.4 574,637.4 573.6,636.1 86.5,126.5 82.9,123.1 81.8,123.1 79.2,124.8 77.6,124.5 61.4,106
+    60.5,104.2 60,101.1 52.2,92 45.9,82.8 42.1,75.8 40.2,70 42.6,46.1 42.1,16.2 43.5,10.2 46.2,4.4
+    49.1,-5.1 52.8,-12 54,-15.5 53.8,-18.4 53.2,-19.4 51.6,-20.6 47.4,-20.9 42.6,-19.9 42,-20.6 48.9,-61
+    48.9,-63.6 48.2,-65.9 46.8,-68.4 45.1,-69.9 42.4,-71.1 -14.6,-81.2 -18.2,-81.1`;
+const PHONE_HEIGHT = 155;
+const SPRITE = 512, UNIT = 0.68;             // the shadow's canvas, and its pixels per millimetre
+const ORIGIN = 130;                          // the phone's centre in it, in millimetres, both ways
 
-/** The outline of a right hand taking a photo, as 0/255 per pixel. The units make
- *  a phone 100 wide (75 mm); the hand is a chain of tapering segments, joint to
- *  joint, melted together. */
+/** That outline filled, as 0/255 per pixel. */
 function handShape() {
     const c = canvas(SPRITE, SPRITE), ctx = c.getContext('2d');
     ctx.scale(UNIT, UNIT);
-    ctx.translate(PHONE.x, PHONE.y);
-    ctx.fillStyle = '#000';
-    /** joints: [x, y, radius] each */
-    const limb = (...joints) => {
-        for (let k = 0; k < joints.length; k++) {
-            const [x, y, r] = joints[k];
-            ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
-            if (!k) continue;
-            const [px, py, pr] = joints[k - 1], a = Math.atan2(y - py, x - px) + Math.PI / 2;
-            const cx = Math.cos(a), sy = Math.sin(a);
-            ctx.beginPath();
-            ctx.moveTo(px + cx * pr, py + sy * pr); ctx.lineTo(x + cx * r, y + sy * r);
-            ctx.lineTo(x - cx * r, y - sy * r); ctx.lineTo(px - cx * pr, py - sy * pr);
-            ctx.fill();
-        }
-    };
-    ctx.beginPath(); ctx.roundRect(-50, -103, 100, 206, 15); ctx.fill();
-    // the fingers wrap the back of the phone: their last two joints show, slightly
-    // fanned, the middle one furthest
-    limb([20, 0, 14], [-46, -25, 13.5], [-76, -32, 12.5], [-90, -30, 10.5]);        // index
-    limb([20, 22, 14], [-48, 1, 14], [-84, -3, 12.5], [-100, 1, 10.5]);          // middle
-    limb([20, 48, 13], [-48, 27, 13.5], [-80, 25, 12], [-94, 29, 10]);           // ring
-    limb([20, 74, 12], [-46, 52, 11.5], [-69, 52, 10], [-80, 57, 8.5]);              // little
-    limb([100, 160, 32], [98, 96, 26], [92, 50, 17], [84, 8, 15.5], [68, -26, 13], [62, -35, 10.5]);   // thumb, off the edge
-    limb([34, 60, 34], [52, 98, 42], [92, 170, 38]);                              // palm, heel of the hand
-    limb([92, 170, 36], [122, 232, 32], [152, 292, 36]);                          // wrist
-    limb([142, 276, 50], [250, 490, 68], [560, 1100, 104]);                       // sleeve
+    ctx.translate(ORIGIN, ORIGIN);
+    ctx.fill(new Path2D(`M${HAND}Z`));
     const px = ctx.getImageData(0, 0, SPRITE, SPRITE).data;
-    const shape = new Uint8Array(SPRITE * SPRITE).map((_, i) => px[i * 4 + 3]);
-    return blur(shape, 1).map(v => Math.max(0, Math.min(255, (v - 100) * 5)));     // skin between the joints
+    return new Uint8Array(SPRITE * SPRITE).map((_, i) => px[i * 4 + 3]);
 }
 
 /** Two box blurs of radius r: a soft edge. */
@@ -194,7 +184,7 @@ function castShadow(shape, near, far, keep) {
     const c = canvas(SPRITE, SPRITE), ctx = c.getContext('2d'), img = ctx.createImageData(SPRITE, SPRITE);
     const sharp = blur(shape, near), soft = blur(shape, far);
     for (let y = 0, i = 0; y < SPRITE; y++) for (let x = 0; x < SPRITE; x++, i++) {
-        const up = Math.max(0, Math.min(1, (x + y - 235) / 190));
+        const up = Math.max(0, Math.min(1, (x + y - 290) / 200));
         const v = (sharp[i] * (1 - up) + soft[i] * up) / 255;
         for (let k = 0; k < 3; k++) img.data[i * 4 + k] = 255 * (1 - (1 - keep[k]) * v);
         img.data[i * 4 + 3] = 255;
@@ -215,8 +205,8 @@ export function startLanding({ root, text, steps, onFrame }) {
     const cleanCtx = clean.getContext('2d');
     const still = matchMedia('(prefers-reduced-motion: reduce)');
     const hand = handShape();
-    const lampShadow = castShadow(hand, 2, 6, [0.53, 0.55, 0.59]);      // the lamp's, bluish
-    const dayShadow = castShadow(hand, 7, 12, [0.80, 0.79, 0.77]);      // the window's, wider and faint
+    const lampShadow = castShadow(hand, 2, 6, [0.57, 0.585, 0.62]);      // the lamp's, bluish
+    const dayShadow = castShadow(hand, 6, 10, [0.78, 0.77, 0.75]);      // the window's, wider and faint
     let page = null, w = 0, h = 0;                        // the hero, in CSS pixels
     let target = null, at = null, touched = -1e9;         // the shadow: wanted, current (0-1), last moved by hand
     let playing = false, busy = false, sent = 0, frame = null, id = 0, drawn = '';
@@ -251,15 +241,15 @@ export function startLanding({ root, text, steps, onFrame }) {
         ctx.drawImage(page, 0, 0);
         ctx.globalCompositeOperation = 'multiply';
         ctx.imageSmoothingQuality = 'high';
-        const k = Math.max(H * 0.60, W * 0.30) / PHONE.h;
-        const turn = -0.16 + 0.5 * (at.x - 0.4) - 0.2 * (at.y - 0.45);    // the arm pivots at the elbow
+        const k = Math.max(H * 0.58, W * 0.28) / PHONE_HEIGHT;
+        const turn = 0.45 * (at.x - 0.4) - 0.2 * (at.y - 0.45);    // the arm pivots at the elbow
         const lay = (shadow, dx, dy, grow) => {
             const u = k * grow;
             ctx.setTransform(1, 0, 0, 1, at.x * W + dx * k, at.y * H + dy * k);
             ctx.rotate(turn);
-            ctx.drawImage(shadow, -PHONE.x * u, -PHONE.y * u, SPRITE / UNIT * u, SPRITE / UNIT * u);
+            ctx.drawImage(shadow, -ORIGIN * u, -ORIGIN * u, SPRITE / UNIT * u, SPRITE / UNIT * u);
         };
-        lay(dayShadow, -34, 16, 1.06);
+        lay(dayShadow, -24, 12, 1.06);
         lay(lampShadow, 0, 0, 1);
         return ctx.getImageData(0, 0, W, H);
     }
