@@ -1128,9 +1128,8 @@ const page = ZigZag.process(imageData);</pre></div>
         text: {
             headline: ['Bad light,', 'clean page.'],
             lead: 'ZigZag turns a photo of a document into black on white. That shadow is yours: move it over the text.',
-            print: 'Left of the line is the photo. Right of it is what ZigZag makes of it, computed again each time '
-                + 'the light changes. Small print is the hard part: thin strokes, commas; the dots of i and j; '
-                + '12.50 or 1250? It all has to survive the shadow.',
+            print: 'Left of the line is the photo. Right of it is what ZigZag makes of it, live. Small print '
+                + 'is the hard part: thin strokes, commas; the dots of i and j; 12.50 or 1250?',
         },
         onFrame: (ms, w, h) => { $('liveStatus').textContent = `This page, cleaned again: ${ms.toFixed(0)} ms`; },
     });
