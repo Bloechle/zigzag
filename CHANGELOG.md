@@ -2,6 +2,12 @@
 
 Versions are shared by the three ports (Python, Java, JavaScript), which stay bit-identical. A minor version may change the default output; each entry says how to reproduce the previous one.
 
+## 1.9.1 — 2026-12-29
+
+The outputs do not change.
+
+- The logo and the app's icons in the blue of the page.
+
 ## 1.9.0 — 2026-12-29
 
 **Gray and color outputs change; binary does not, bit for bit.** The rule of 1.8.0, steadier and closer to the page.

@@ -3,7 +3,7 @@
 // Strategy: each version is one whole cache, served as it is. Bump CACHE on every
 // deploy: that, and nothing else, brings the new files.
 
-const CACHE = 'zigzag-v31';
+const CACHE = 'zigzag-v32';
 const SHARED = 'zigzag-shared';   // an image shared to the app, until index.html takes it
 const SHELL = [
     './',

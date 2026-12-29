@@ -1,7 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <!-- The ZigZag mark: a Z whose colors swap across its own diagonal, the photo on one side, the clean page on the other -->
-  <rect width="64" height="64" rx="15" fill="#1160e3"/>
+  <linearGradient id="blue" gradientUnits="userSpaceOnUse" x2="64" y2="64"><stop stop-color="#1c8ae6"/><stop offset="1" stop-color="#0a5fae"/></linearGradient>
+  <rect width="64" height="64" rx="15" fill="url(#blue)"/>
   <path d="M61 3V49A12 12 0 0 1 49 61H3Z" fill="#fff"/>
   <path d="M14 14H50L14 50V39.5L32.5 24.5H14Z" fill="#fff"/>
-  <path d="M50 14V24.5L31.5 39.5H50V50H14Z" fill="#1160e3"/>
+  <path d="M50 14V24.5L31.5 39.5H50V50H14Z" fill="url(#blue)"/>
 </svg>
