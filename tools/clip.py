@@ -41,7 +41,7 @@ async def main():
     httpd.shutdown()
     shots = [s.resize((1000, round(1000 * s.height / s.width)), Image.LANCZOS) for s in shots[12:]]
     out = os.path.join(ROOT, "assets", "demo.webp")
-    shots[0].save(out, save_all=True, append_images=shots[1:], duration=MS, loop=0, quality=55, method=6)
+    shots[0].save(out, save_all=True, append_images=shots[1:], duration=MS, loop=0, quality=80, method=6)
     print(f"{out}: {len(shots)} frames, {os.path.getsize(out) / 1e6:.1f} MB")
 
 
