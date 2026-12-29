@@ -17,7 +17,7 @@ from playwright.async_api import async_playwright
 
 from app_check import ROOT, serve
 
-SIZE = (1200, 780)
+SIZE = (1200, 568)
 FRAMES, MS = 48, 70
 
 
@@ -28,6 +28,8 @@ async def main():
         page = await browser.new_page(viewport=dict(zip(("width", "height"), SIZE)))
         await page.goto(url + "index.html")
         await page.evaluate("document.fonts.ready")
+        await page.add_style_tag(content="#demo { position: fixed !important; inset: 0; z-index: 9; margin: 0; height: 100vh !important; border-radius: 0 !important; box-shadow: none !important; }")
+        await page.wait_for_timeout(1500)
         box = await page.locator("#demo").bounding_box()
         shots = []
         for k in range(FRAMES + 12):                    # the first ones bring the shadow onto its path

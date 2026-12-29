@@ -6,10 +6,10 @@ Versions are shared by the three ports (Python, Java, JavaScript), which stay bi
 
 **Same output as 1.7.0, bit for bit.** The demo.
 
-- Web app: the landing page is a live demo. Its title is printed on a sheet in the uneven light of a room, the shadow of a hand taking the photo follows the pointer, and every frame goes through ZigZag; below, the steps of the method on the same frame. Dark around the paper, always, like the app. Installed, the app opens straight on the buttons and the examples.
+- Web app: the landing page is a live demo. Its title is printed on a sheet in the uneven light of a room, the shadow of a hand taking the photo follows the pointer, and every frame goes through ZigZag; below, the steps of the method on the same frame. Night around the paper, always, with the glow of a lamp. Installed, the app opens straight on the buttons and the examples.
 - The example `03_manual.jpg` is photographed again: weak toner still, without the grain its shadow left in the output.
 - README: opens on the demo, filmed by `tools/clip.py`.
-- The landing page's typeface is Besley, under the SIL Open Font License (`assets/fonts/OFL.txt`). The hand's outline is projected from the generic hand of [WebXR Input Profiles](https://github.com/immersive-web/webxr-input-profiles) (MIT).
+- Typefaces: Outfit for the landing page, Besley for the printed one, both under the SIL Open Font License (`assets/fonts/OFL-*.txt`). The hand's outline is projected from the generic hand of [WebXR Input Profiles](https://github.com/immersive-web/webxr-input-profiles) (MIT).
 
 ## 1.7.0 — 2026-12-29
 

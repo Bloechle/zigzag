@@ -64,99 +64,106 @@
         }
 
         /* ═══ LANDING ═══
-           A sheet of paper, photographed left of the zigzag, cleaned right of it; dark around it,
-           always, like the app: the paper is the only light thing on the page. */
-        @font-face {
-            font-family: Besley; font-weight: 400 900; font-display: swap;
-            src: url('assets/fonts/besley.woff2') format('woff2');
-        }
+           Night around the paper, always: a blue glow, the logo's, and a warm one, the lamp's.
+           The demo is a sheet of paper in a window: photographed left of the zigzag, cleaned right of it. */
+        @font-face { font-family: Outfit; font-weight: 100 900; font-display: swap; src: url('assets/fonts/outfit.woff2') format('woff2'); }
+        @font-face { font-family: Besley; font-weight: 400 900; font-display: swap; src: url('assets/fonts/besley.woff2') format('woff2'); }
         #landing {
-            --rule: #2a2a2e;
-            position: fixed; inset: 0; z-index: 50; overflow-y: auto; overscroll-behavior: contain;
-            background: var(--bg);
+            --night: #0b0f1a; --moon: #eef3fb; --mist: #a3b0c6; --line: rgb(255 255 255 / .12);
+            --blue: #0a6fc2; --blue-hover: #1680d8; --ice: #8cc8ff;
+            --glow: rgb(20 120 220 / .42); --lamp: rgb(255 176 92 / .20);
+            --round: 18px; --gutter: clamp(16px, 4vw, 56px);
+            position: fixed; inset: 0; z-index: 50; overflow: hidden auto; overscroll-behavior: contain;
+            font: 400 1.05rem/1.6 Outfit, system-ui, sans-serif; color: var(--moon); background: var(--night);
         }
-        #landing :focus-visible { outline-offset: 3px; }
-        .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+        #landing :focus-visible { outline: 3px solid var(--ice); outline-offset: 3px; }
+        .wrap { width: min(80rem, 100% - 2 * var(--gutter)); margin-inline: auto; }
+
+        /* the glows fade out before their section ends: no seam between two parts of the night */
+        .night, .steps-night { position: relative; isolation: isolate; }
+        .night::before, .steps-night::before { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+        .night::before { mask-image: linear-gradient(#000 80%, transparent); background: radial-gradient(62rem 34rem at 50% -8rem, var(--glow), transparent 70%), radial-gradient(44rem 30rem at 92% 34rem, var(--lamp), transparent 70%), radial-gradient(40rem 30rem at 2% 48rem, rgb(20 120 220 / .22), transparent 70%); }
+        .top { display: flex; align-items: center; gap: 6px; padding: calc(16px + var(--safe-t)) 0 0; }
+        .brand { display: flex; align-items: center; gap: 10px; margin-right: auto; font-weight: 700; font-size: 1.3rem; }
+        .brand img { width: 34px; height: 34px; filter: brightness(1.7); }
+        .top a { padding: 7px 14px; border-radius: 99px; font-size: .97rem; color: var(--mist); text-decoration: none; }
+        .top a:last-child { margin-right: -14px; }
+        .top a:hover { color: var(--moon); background: rgb(255 255 255 / .08); }
+
+        .hero { padding-top: clamp(26px, 4.6vh, 56px); text-align: center; }
+        .hero h1 { font-size: clamp(2.5rem, 6.2vw, 5rem); font-weight: 650; line-height: 1.04; letter-spacing: -.04em; text-wrap: balance; }
+        .hero h1 span { padding-right: .05em; background: linear-gradient(90deg, var(--ice), #fff 85%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+        .lead { max-width: 52rem; margin: 14px auto 0; font-size: clamp(1.05rem, 1.7vw, 1.25rem); color: var(--mist); text-wrap: balance; }
+        .landing-buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 24px; }
+        .btn-primary, .btn-secondary {
+            display: flex; align-items: center; justify-content: center; gap: 10px; padding: 14px 28px;
+            border-radius: 99px; font-weight: 600; font-size: 1.05rem; transition: background .15s, transform .15s var(--ease);
+        }
+        .btn-primary { background: var(--blue); color: #fff; box-shadow: 0 12px 34px -10px var(--glow); }
+        .btn-secondary { background: rgb(255 255 255 / .07); box-shadow: inset 0 0 0 1px var(--line); }
+        .btn-primary:active, .btn-secondary:active { transform: scale(.98); }
+        /* mouse and trackpad: no camera to open, so choosing a file is the main action */
+        @media (hover: hover) and (pointer: fine) {
+            #btnCamera { display: none; }
+            #btnGallery { background: var(--blue); color: #fff; box-shadow: 0 12px 34px -10px var(--glow); }
+            #btnGallery:hover { background: var(--blue-hover); }
+        }
+        .landing-hint, #gpuStatus, #liveStatus { color: var(--mist); font-size: .92rem; }
+        .landing-hint { margin-top: 12px; }
 
         .sheet-demo {
-            position: relative; overflow: hidden; background: #b5b0a6; touch-action: pan-y;
-            height: calc(100svh - 212px - var(--safe-b)); min-height: 240px;
+            position: relative; overflow: hidden; margin-top: clamp(22px, 3.6vh, 40px); border-radius: var(--round);
+            height: clamp(400px, 54svh, 620px); background: #b5b0a6; touch-action: pan-y;
+            box-shadow: 0 0 0 1px var(--line), 0 50px 110px -40px rgb(0 0 0 / .8), 0 0 90px -20px var(--glow);
         }
         .sheet-demo canvas, .sheet-demo svg { position: absolute; inset: 0; width: 100%; height: 100%; }
         .sheet-demo .photo { visibility: hidden; }
         .sheet-demo .clean { clip-path: polygon(64% 0, 49% 27%, 60% 50%, 45% 77%, 57% 100%, 100% 100%, 100% 0); }
-        .sheet-demo polyline { fill: none; stroke: var(--accent); stroke-width: 5px; stroke-linejoin: miter; vector-effect: non-scaling-stroke; }
+        .sheet-demo polyline { fill: none; stroke: var(--blue); stroke-width: 5px; vector-effect: non-scaling-stroke; }
+        .demo-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 24px; min-height: 1.6em; padding: 12px 4px 0; font-variant-numeric: tabular-nums; }
 
-        .start {
-            display: grid; grid-template-columns: minmax(280px, 27%) 1fr; min-height: 212px;
-            padding-bottom: var(--safe-b); border-top: 5px solid var(--accent);
-        }
-        .start-own { padding: 20px clamp(20px, 4.5vw, 72px); padding-right: 20px; display: flex; flex-direction: column; justify-content: center; }
-        .landing-buttons { display: grid; gap: 8px; }
-        .btn-primary, .btn-secondary {
-            display: flex; align-items: center; justify-content: center; gap: 10px;
-            padding: 15px 18px; border-radius: 4px; font-weight: 600; font-size: 1rem; transition: background .15s;
-        }
-        .btn-primary { background: var(--accent); color: #fff; }
-        .btn-secondary { border: 1.5px solid var(--text); }
-        .btn-primary:active, .btn-secondary:active { transform: translateY(1px); }
-        /* mouse and trackpad: no camera to open, so choosing a file is the main action */
-        @media (hover: hover) and (pointer: fine) {
-            #btnCamera { display: none; }
-            #btnGallery { background: var(--accent); border-color: var(--accent); color: #fff; }
-            #btnGallery:hover { background: #0a64ad; border-color: #0a64ad; }
-        }
-        .landing-hint, #gpuStatus, #liveStatus { color: var(--dim); font-size: .85rem; }
-        .landing-hint { margin-top: 10px; }
-        #gpuStatus, #liveStatus { min-height: 1.5em; font-variant-numeric: tabular-nums; }
+        #landing section { padding-block: clamp(52px, 8vw, 104px); }
+        #landing h2 { font-size: clamp(1.7rem, 3.4vw, 2.7rem); font-weight: 650; line-height: 1.1; letter-spacing: -.03em; text-wrap: balance; }
+        #landing h2 + p { max-width: 40rem; margin-top: 10px; color: var(--mist); }
+        .examples { display: grid; grid-template-columns: repeat(6, 1fr); gap: 14px; margin-top: 28px; }
+        .examples button { overflow: hidden; border-radius: 14px; background: rgb(255 255 255 / .05); box-shadow: inset 0 0 0 1px var(--line); text-align: left; transition: transform .2s var(--ease), background .2s; }
+        .examples img { display: block; width: 100%; aspect-ratio: 9 / 10; object-fit: cover; object-position: top; }
+        .examples span { display: block; padding: 10px 14px 12px; font-size: .97rem; font-weight: 600; line-height: 1.25; }
+        .examples button:disabled { opacity: .5; }
+        @media (hover: hover) { .examples button:hover:not(:disabled) { transform: translateY(-3px); background: rgb(255 255 255 / .11); } }
 
-        .examples { display: grid; grid-template-columns: repeat(6, 1fr); }
-        .examples button { position: relative; overflow: hidden; border-left: 1px solid var(--rule); text-align: left; }
-        .examples img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; transition: transform .35s var(--ease); }
-        .examples span {
-            position: absolute; left: 0; bottom: 0; padding: 5px 10px; background: var(--bg); color: var(--text);
-            font-size: .8rem; font-weight: 600; line-height: 1.3;
-        }
-        .examples button:disabled img { opacity: .45; }
-        .examples button:focus-visible { outline-offset: -4px; }
-        @media (hover: hover) { .examples button:hover:not(:disabled) img { transform: scale(1.05); } }
+        .steps-night::before { inset: -8rem 0; mask-image: linear-gradient(transparent, #000 35%, #000 65%, transparent); background: radial-gradient(46rem 26rem at 12% 34%, var(--glow), transparent 70%), radial-gradient(40rem 26rem at 96% 68%, var(--lamp), transparent 70%); }
+        .method { list-style: none; display: grid; grid-template-columns: repeat(4, 1fr); gap: clamp(14px, 1.8vw, 26px); margin-top: 32px; }
+        .method canvas { display: block; width: 100%; aspect-ratio: 4 / 3; border-radius: 14px; background: rgb(255 255 255 / .06); box-shadow: 0 0 0 1px var(--line); }
+        #landing h3 { font-size: 1.2rem; font-weight: 600; letter-spacing: -.01em; }
+        .method h3 { margin: 14px 0 2px; }
+        .method p { font-size: .98rem; line-height: 1.5; color: var(--mist); }
 
-        .about { border-top: 1px solid var(--rule); padding: clamp(40px, 6vw, 88px) clamp(20px, 4.5vw, 72px); }
-        .about h2 { font: 800 clamp(1.7rem, 3.4vw, 3rem)/1.1 Besley, Georgia, serif; letter-spacing: -.01em; max-width: 22ch; }
-        .about h2 + p { margin-top: 14px; }
-        .about p { max-width: 62ch; color: var(--dim); font-size: 1.02rem; }
-        .about a { color: var(--accent-soft); text-underline-offset: 3px; }
+        .ports { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 30px; }
+        .ports > div { min-width: 0; padding: 22px 24px 24px; border-radius: var(--round); background: linear-gradient(160deg, rgb(255 255 255 / .09), rgb(255 255 255 / .03)); box-shadow: inset 0 0 0 1px var(--line); }
+        .ports pre { margin-top: 10px; font: .86rem/1.65 ui-monospace, Consolas, Menlo, monospace; color: #cfe0f5; white-space: pre-wrap; overflow-wrap: anywhere; }
+        .landing-credits { padding: 26px 0 calc(34px + var(--safe-b)); border-top: 1px solid var(--line); font-size: .97rem; color: var(--mist); }
+        .landing-credits a { color: var(--ice); text-underline-offset: 3px; }
         .about, .about * { user-select: text; -webkit-user-select: text; }
 
-        .method { list-style: none; display: grid; grid-template-columns: repeat(4, 1fr); gap: clamp(12px, 1.6vw, 26px); margin-top: 32px; }
-        .method canvas { display: block; width: 100%; aspect-ratio: 4 / 3; background: var(--bg-elevated); image-rendering: auto; border: 1px solid var(--rule); }
-        .method h3 { font: 700 1.15rem/1.3 Besley, Georgia, serif; margin: 12px 0 4px; }
-        .method p { font-size: .92rem; }
-
-        .ports { background: var(--bg-elevated); display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 30px; border: 1px solid var(--rule); }
-        .ports > div { padding: 20px 22px 22px; min-width: 0; }
-        .ports > div + div { border-left: 1px solid var(--rule); }
-        .ports h3 { font: 700 1.15rem/1.3 Besley, Georgia, serif; margin-bottom: 10px; }
-        .ports pre { font: .84rem/1.6 ui-monospace, Consolas, Menlo, monospace; overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
-        .landing-credits { margin-top: 26px; }
-
-        /* installed as an app: the tool, not the presentation */
-        .start-logo { display: none; width: 72px; margin-bottom: 18px; }
-        @media (max-width: 700px) {
-            .sheet-demo { height: calc(100svh - 300px - var(--safe-b)); }
-            .start { grid-template-columns: 1fr; min-height: 300px; }
-            .start-own { padding: 16px 20px 14px; }
-            .examples { grid-template-columns: repeat(6, 104px); overflow-x: auto; height: 132px; border-top: 1px solid var(--rule); }
+        @media (max-width: 900px) {
+            .examples { grid-template-columns: repeat(3, 1fr); }
             .method { grid-template-columns: repeat(2, 1fr); }
             .ports { grid-template-columns: 1fr; }
-            .ports > div + div { border-left: 0; border-top: 1px solid var(--rule); }
         }
+        @media (max-width: 560px) {
+            .top a[href^="#"] { display: none; }
+            .landing-buttons { flex-direction: column; }
+            .examples { gap: 10px; }
+            .examples span { padding: 8px 10px 10px; font-size: .88rem; }
+            .sheet-demo { height: 480px; }
+        }
+        /* installed as an app: the tool, not the presentation */
         @media (display-mode: standalone) {
-            .about, .sheet-demo { display: none; }
-            .start { min-height: 100svh; border-top: 0; padding-top: var(--safe-t); }
-            .start-logo { display: block; }
+            .top a, .sheet-demo, #liveStatus, .about { display: none; }
+            .demo-foot { justify-content: center; }
+            #landing section { padding-block: 34px; }
         }
-        @media (display-mode: standalone) and (min-width: 701px) { .examples { grid-template: repeat(2, 1fr) / repeat(3, 1fr); } .examples button { border-bottom: 1px solid var(--rule); } }
         body.busy, body.busy * { cursor: progress !important; }
 
 
@@ -355,17 +362,17 @@
 
 <!-- ═══ LANDING ═══ -->
 <main id="landing">
-    <h1 class="sr">ZigZag: bad light, clean page</h1>
-    <p class="sr">ZigZag turns a photo of a document into clean black on white, on your device.</p>
-    <div class="sheet-demo" id="demo" aria-hidden="true">
-        <canvas class="photo"></canvas>
-        <canvas class="clean"></canvas>
-        <svg viewBox="0 0 100 100" preserveAspectRatio="none"><polyline points="65.1,-2 49,27 60,50 45,77 58,102"/></svg>
-    </div>
+    <div class="night">
+        <header class="top wrap">
+            <span class="brand"><img src="assets/zigzag-logo.png" alt="">ZigZag</span>
+            <a href="#method-title">How it works</a>
+            <a href="#code-title">Code</a>
+            <a href="https://github.com/Bloechle/zigzag" target="_blank" rel="noopener">GitHub</a>
+        </header>
 
-    <div class="start">
-        <div class="start-own">
-            <img class="start-logo" src="assets/zigzag-logo.png" alt="">
+        <div class="hero wrap">
+            <h1>Photos of documents, <span>made clean.</span></h1>
+            <p class="lead">Shadows and uneven light go, the text stays. On your device: nothing is uploaded.</p>
             <div class="landing-buttons">
                 <button id="btnCamera" class="btn-primary">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
@@ -376,33 +383,49 @@
                 Choose a photo
             </button>
             </div>
-            <p class="landing-hint">or drop or paste one. Nothing leaves your device.</p>
-            <div id="gpuStatus" role="status"></div>
-            <div id="liveStatus" aria-hidden="true"></div>
+            <p class="landing-hint">or drop or paste one anywhere</p>
         </div>
-        <div id="examples" class="examples" role="group" aria-label="Example photos">
-            <button data-example="01_letter"><img src="assets/examples/01_letter.jpg" alt=""><span>Shadow</span></button>
-            <button data-example="02_timetable"><img src="assets/examples/02_timetable.jpg" alt=""><span>Table</span></button>
-            <button data-example="03_manual"><img src="assets/examples/03_manual.jpg" alt=""><span>Faint print</span></button>
-            <button data-example="04_form"><img src="assets/examples/04_form.jpg" alt=""><span>Crumpled form</span></button>
-            <button data-example="05_study"><img src="assets/examples/05_study.jpg" alt=""><span>Highlighter</span></button>
-            <button data-example="06_poster"><img src="assets/examples/06_poster.jpg" alt=""><span>Flash</span></button>
+
+        <div class="wrap">
+            <div class="sheet-demo" id="demo" aria-hidden="true">
+                <canvas class="photo"></canvas>
+                <canvas class="clean"></canvas>
+                <svg viewBox="0 0 100 100" preserveAspectRatio="none"><polyline points="65.1,-2 49,27 60,50 45,77 58,102"/></svg>
+            </div>
+            <div class="demo-foot">
+                <div id="gpuStatus" role="status"></div>
+                <div id="liveStatus" aria-hidden="true"></div>
+            </div>
         </div>
+
+        <section class="wrap">
+            <h2>Try it on a difficult one</h2>
+            <div id="examples" class="examples" role="group" aria-label="Example photos">
+                <button data-example="01_letter"><img src="assets/examples/01_letter.jpg" alt=""><span>Shadow</span></button>
+                <button data-example="02_timetable"><img src="assets/examples/02_timetable.jpg" alt=""><span>Table</span></button>
+                <button data-example="03_manual"><img src="assets/examples/03_manual.jpg" alt=""><span>Faint print</span></button>
+                <button data-example="04_form"><img src="assets/examples/04_form.jpg" alt=""><span>Crumpled form</span></button>
+                <button data-example="05_study"><img src="assets/examples/05_study.jpg" alt=""><span>Highlighter</span></button>
+                <button data-example="06_poster"><img src="assets/examples/06_poster.jpg" alt=""><span>Flash</span></button>
+            </div>
+        </section>
     </div>
 
-    <section class="about">
-        <h2>It looks for the paper, not for the ink</h2>
-        <p>The four pictures follow the shadow on the page above. No model and no training: two running means and one threshold.</p>
-        <ol class="method" id="method">
-            <li><canvas aria-hidden="true"></canvas><h3>The photo</h3><p>Paper in the shadow is as dark as ink in the light. No single threshold can be right.</p></li>
-            <li><canvas aria-hidden="true"></canvas><h3>Find the paper</h3><p>A pixel nearly as bright as its surroundings is paper. The rest, in blue, is set aside.</p></li>
-            <li><canvas aria-hidden="true"></canvas><h3>Measure the light</h3><p>The mean of the paper alone, around each pixel: the page without its text.</p></li>
-            <li><canvas aria-hidden="true"></canvas><h3>Divide, then cut</h3><p>Photo divided by light: the ink is equally dark everywhere, and one threshold does it.</p></li>
-        </ol>
+    <section class="about steps-night">
+        <div class="wrap">
+            <h2 id="method-title">It looks for the paper, not for the ink</h2>
+            <p>The four pictures follow the shadow on the page above. No model and no training: two running means and one threshold.</p>
+            <ol class="method" id="method">
+                <li><canvas aria-hidden="true"></canvas><h3>The photo</h3><p>Paper in the shadow is as dark as ink in the light. No single threshold can be right.</p></li>
+                <li><canvas aria-hidden="true"></canvas><h3>Find the paper</h3><p>A pixel nearly as bright as its surroundings is paper. The rest, in blue, is set aside.</p></li>
+                <li><canvas aria-hidden="true"></canvas><h3>Measure the light</h3><p>The mean of the paper alone, around each pixel: the page without its text.</p></li>
+                <li><canvas aria-hidden="true"></canvas><h3>Divide, then cut</h3><p>Photo divided by light: the ink is equally dark everywhere, and one threshold does it.</p></li>
+            </ol>
+        </div>
     </section>
 
-    <section class="about">
-        <h2>One file in your language</h2>
+    <section class="about wrap">
+        <h2 id="code-title">One file in your language</h2>
         <p>The Python, Java and JavaScript versions give the same output, bit for bit.</p>
         <div class="ports">
             <div><h3>Python</h3><pre>pip install git+https://github.com/Bloechle/zigzag
@@ -411,10 +434,13 @@ zigzag photo.jpg</pre></div>
             <div><h3>JavaScript</h3><pre>import { ZigZag } from './zigzag.js';
 const page = ZigZag.process(imageData);</pre></div>
         </div>
-        <p class="landing-credits">Everything is on <a href="https://github.com/Bloechle/zigzag" target="_blank" rel="noopener">GitHub</a>, under the AGPL.
-            The method is from <a href="https://doi.org/10.1145/3685650.3685661" target="_blank" rel="noopener">the paper</a>
-            by Bloechle, Hennebert and Gisler, Best Paper Award at ACM DocEng 2024.</p>
     </section>
+
+    <footer class="about wrap landing-credits">
+        Everything is on <a href="https://github.com/Bloechle/zigzag" target="_blank" rel="noopener">GitHub</a>, under the AGPL.
+        The method is from <a href="https://doi.org/10.1145/3685650.3685661" target="_blank" rel="noopener">the paper</a>
+        by Bloechle, Hennebert and Gisler, Best Paper Award at ACM DocEng 2024.
+    </footer>
 </main>
 
 <!-- ═══ APP ═══ -->
@@ -1106,7 +1132,7 @@ const page = ZigZag.process(imageData);</pre></div>
                 + 'the light changes. Small print is the hard part: thin strokes, commas; the dots of i and j; '
                 + '12.50 or 1250? It all has to survive the shadow.',
         },
-        onFrame: (ms, w, h) => { $('liveStatus').textContent = `This page: cleaned in ${ms.toFixed(0)} ms, again and again`; },
+        onFrame: (ms, w, h) => { $('liveStatus').textContent = `This page, cleaned again: ${ms.toFixed(0)} ms`; },
     });
     // it runs only where it can be seen: not behind an open image, nor scrolled away
     const demoParts = new Set();
@@ -1118,6 +1144,13 @@ const page = ZigZag.process(imageData);</pre></div>
     demoSeen.observe($('demo'));
     demoSeen.observe($('method'));
     document.addEventListener('visibilitychange', playDemo);
+
+    el.landing.addEventListener('click', e => {
+        const link = e.target.closest('a[href^="#"]');
+        if (!link) return;
+        e.preventDefault();                  // scrolled to, not an entry in the history
+        document.querySelector(link.hash).scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
 
     // ── modes & parameters ──
     function setMode(m, rerun = true) {

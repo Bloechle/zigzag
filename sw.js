@@ -13,6 +13,7 @@ const SHELL = [
     'js/zigzag-worker.js',
     'js/landing.js',
     'assets/fonts/besley.woff2',
+    'assets/fonts/outfit.woff2',
     'manifest.json',
     'assets/zigzag-logo.png',
     ...['01_letter', '02_timetable', '03_manual', '04_form', '05_study', '06_poster'].map(n => `assets/examples/${n}.jpg`),
