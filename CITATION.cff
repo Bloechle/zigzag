@@ -10,10 +10,6 @@ url: "https://bloechle.github.io/zigzag/"
 authors:
   - family-names: Bloechle
     given-names: Jean-Luc
-  - family-names: Hennebert
-    given-names: Jean
-  - family-names: Gisler
-    given-names: Christophe
 preferred-citation:
   type: conference-paper
   title: "ZigZag: A Robust Adaptive Approach to Non-Uniformly Illuminated Document Image Binarization"
